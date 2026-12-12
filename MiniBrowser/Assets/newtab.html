@@ -1,0 +1,1238 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>新标签页</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M16 2.8c1 5 4.2 8.2 9.2 9.2-5 1-8.2 4.2-9.2 9.2-1-5-4.2-8.2-9.2-9.2 5-1 8.2-4.2 9.2-9.2z' fill='%237fd0ff'/%3E%3Ccircle cx='24.2' cy='23.6' r='2.3' fill='%23ffffff' opacity='0.85'/%3E%3Ccircle cx='9.4' cy='25' r='1.3' fill='%23ffffff' opacity='0.55'/%3E%3C/svg%3E#v2" />
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  html, body {
+    height: 100%;
+    overflow: hidden;
+    font-family: var(--ui-font, "Segoe UI Variable Display", "Segoe UI", "Microsoft YaHei UI", system-ui, sans-serif);
+    color: #fff;
+    user-select: none;
+    cursor: default;
+  }
+
+  /* ── 夜空背景：深靛蓝 → 紫 → 地平线暖粉 ───────────────── */
+  .sky {
+    position: fixed;
+    inset: 0;
+    background:
+      radial-gradient(120% 80% at 50% 118%, rgba(255, 176, 132, .55) 0%, rgba(255, 142, 154, .18) 26%, rgba(0, 0, 0, 0) 52%),
+      radial-gradient(90% 60% at 78% 88%, rgba(190, 130, 255, .22) 0%, rgba(0, 0, 0, 0) 60%),
+      linear-gradient(180deg, #0b0f2b 0%, #171a45 22%, #2b2560 44%, #4a3676 62%, #6d4a80 76%, #9a6785 88%, #c98a86 96%);
+  }
+
+  /* 银河带：一条斜向的柔光 */
+  .milkyway {
+    position: fixed;
+    left: -20%;
+    top: 46%;
+    width: 140%;
+    height: 34vh;
+    transform: rotate(-16deg);
+    background: linear-gradient(90deg,
+      rgba(255,255,255,0) 0%,
+      rgba(214,206,255,.10) 22%,
+      rgba(255,246,255,.20) 46%,
+      rgba(206,196,255,.10) 68%,
+      rgba(255,255,255,0) 100%);
+    filter: blur(28px);
+    opacity: .85;
+    pointer-events: none;
+  }
+
+  #stars { position: fixed; inset: 0; pointer-events: none; }
+
+  /* 地平线雾霭 */
+  .haze {
+    position: fixed;
+    left: 0; right: 0; bottom: 0;
+    height: 34vh;
+    background: linear-gradient(180deg, rgba(255,255,255,0) 0%, rgba(255,206,186,.10) 55%, rgba(255,190,170,.20) 100%);
+    pointer-events: none;
+  }
+
+  /* ── 内容 ──────────────────────────────────────────── */
+  .stage {
+    position: relative;
+    z-index: 2;
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    justify-content: safe center;   /* 内容超高时退化成从顶部开始，保证能滚到最上面 */
+    gap: 0;
+    padding-bottom: 4vh;
+    /* 注意：这里不能给 padding-bottom 加过渡。stage 是滚动容器，动画中每帧重排
+       整条纵向布局（还带着 backdrop-filter 的子元素），是之前"卡顿"的主因。
+       布局切换的位移改成瞬时生效，用淡入淡出遮住这一跳。 */
+    /* 内容比窗口高时可以滚，滚条本身藏起来 */
+    overflow-y: auto;
+    overflow-x: hidden;
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+    overscroll-behavior: contain;
+  }
+  .stage::-webkit-scrollbar { width: 0; height: 0; }
+
+  .clock {
+    font-size: clamp(56px, 7.2vw, 108px);
+    font-weight: 200;
+    letter-spacing: -.02em;
+    line-height: 1;
+    font-variant-numeric: tabular-nums;
+    text-shadow: 0 2px 28px rgba(0, 0, 0, .35);
+    animation: rise .7s cubic-bezier(.22,.9,.28,1) both;
+    transition: font-size .32s cubic-bezier(.22, .9, .28, 1);
+  }
+
+  .dateline {
+    margin-top: 10px;
+    font-size: clamp(13px, 1.1vw, 16px);
+    font-weight: 400;
+    letter-spacing: .04em;
+    color: rgba(255, 255, 255, .82);
+    text-shadow: 0 1px 14px rgba(0, 0, 0, .45);
+    animation: rise .7s .06s cubic-bezier(.22,.9,.28,1) both;
+    transition: margin-top .32s cubic-bezier(.22, .9, .28, 1), font-size .32s;
+  }
+
+  @keyframes rise {
+    from { opacity: 0; transform: translateY(14px); }
+    to   { opacity: 1; transform: none; }
+  }
+
+  /* 搜索框 */
+  .searchwrap {
+    position: relative;
+    margin-top: 34px;
+    width: min(680px, 62vw);
+    animation: rise .7s .12s cubic-bezier(.22,.9,.28,1) both;
+    transition: margin-top .32s cubic-bezier(.22, .9, .28, 1), width .32s cubic-bezier(.22, .9, .28, 1);
+  }
+
+  .searchbar {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    height: 54px;
+    padding: 0 8px 0 8px;
+    border-radius: 27px;
+    background: rgba(28, 26, 46, .55);
+    border: 1px solid rgba(255, 255, 255, .16);
+    box-shadow:
+      0 12px 34px rgba(0, 0, 0, .30),
+      inset 0 1px 0 rgba(255, 255, 255, .10);
+    backdrop-filter: blur(22px) saturate(140%);
+    transition: border-color .18s ease, box-shadow .18s ease, background .18s ease;
+  }
+
+  .searchbar:focus-within {
+    border-color: rgba(140, 220, 255, .55);
+    background: rgba(22, 21, 38, .72);
+    box-shadow:
+      0 14px 40px rgba(0, 0, 0, .38),
+      0 0 0 1px rgba(120, 200, 255, .22),
+      inset 0 1px 0 rgba(255, 255, 255, .12);
+  }
+
+  /* 引擎切换 */
+  .engine {
+    position: relative;
+    flex: 0 0 auto;
+  }
+
+  .enginebtn {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    height: 38px;
+    padding: 0 10px 0 8px;
+    border: 0;
+    border-radius: 19px;
+    background: transparent;
+    color: rgba(255, 255, 255, .92);
+    font-size: 13.5px;
+    font-family: inherit;
+    cursor: pointer;
+    transition: background .15s ease;
+  }
+
+  .enginebtn:hover { background: rgba(255, 255, 255, .10); }
+  .enginebtn:active { background: rgba(255, 255, 255, .16); }
+
+  .enginebtn .logo {
+    width: 20px; height: 20px;
+    border-radius: 6px;
+    display: grid; place-items: center;
+    font-size: 12px; font-weight: 700;
+    color: #fff;
+    flex: 0 0 auto;
+  }
+
+  .enginebtn .name { max-width: 74px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+
+  .enginebtn .caret {
+    width: 12px; height: 12px;
+    opacity: .6;
+    transition: transform .22s cubic-bezier(.22,.9,.28,1);
+  }
+
+  .open .caret { transform: rotate(180deg); }
+
+  /* 下拉 */
+  .menu {
+    position: absolute;
+    left: 0;
+    top: calc(100% + 10px);
+    min-width: 208px;
+    padding: 6px;
+    border-radius: 14px;
+    background: rgba(32, 30, 50, .92);
+    border: 1px solid rgba(255, 255, 255, .14);
+    box-shadow: 0 18px 44px rgba(0, 0, 0, .45);
+    backdrop-filter: blur(24px);
+    opacity: 0;
+    transform: translateY(-6px) scale(.98);
+    transform-origin: top left;
+    pointer-events: none;
+    transition: opacity .16s ease, transform .18s cubic-bezier(.22,.9,.28,1);
+    z-index: 10;
+  }
+
+  .open .menu { opacity: 1; transform: none; pointer-events: auto; }
+
+  .menuitem {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+    padding: 9px 10px;
+    border: 0;
+    border-radius: 9px;
+    background: transparent;
+    color: rgba(255, 255, 255, .92);
+    font: inherit;
+    font-size: 13.5px;
+    text-align: left;
+    cursor: pointer;
+    transition: background .12s ease;
+  }
+
+  .menuitem:hover { background: rgba(255, 255, 255, .10); }
+  .menuitem .check { width: 14px; opacity: 0; color: #7fd7ff; }
+  .menuitem.current .check { opacity: 1; }
+
+  #q {
+    flex: 1 1 auto;
+    min-width: 0;
+    height: 100%;
+    border: 0;
+    outline: 0;
+    background: transparent;
+    color: #fff;
+    font: inherit;
+    font-size: 15.5px;
+    letter-spacing: .01em;
+    user-select: text;
+    cursor: text;
+  }
+
+  #q::placeholder { color: rgba(255, 255, 255, .52); }
+
+  .go {
+    flex: 0 0 auto;
+    width: 40px; height: 40px;
+    display: grid; place-items: center;
+    border: 0;
+    border-radius: 50%;
+    background: transparent;
+    color: rgba(255, 255, 255, .82);
+    cursor: pointer;
+    transition: background .15s ease, color .15s ease, transform .12s ease;
+  }
+
+  .go:hover { background: rgba(255, 255, 255, .12); color: #fff; }
+  .go:active { transform: scale(.94); }
+
+  @media (max-width: 720px) {
+    .searchwrap { width: 86vw; }
+  }
+
+  /* ── 壁纸层 ───────────────────────────────────────────── */
+  #wallpaper {
+    position: fixed; inset: 0; z-index: 0;
+    background-position: center; background-size: cover; background-repeat: no-repeat;
+    display: none;
+  }
+  #wallpaper > video {
+    width: 100%; height: 100%; object-fit: cover; display: block;
+  }
+  /* 壁纸上压一层暗化，保证时钟/搜索框在亮色壁纸上也看得清 */
+  .wallshade {
+    position: fixed; inset: 0; z-index: 0; display: none;
+    background: radial-gradient(120% 90% at 50% 40%, rgba(8, 12, 26, .18) 0%, rgba(8, 12, 26, .52) 100%);
+  }
+
+  /* ── 模式切换按钮（右上角）──────────────────────────── */
+  #modeToggle {
+    position: fixed; top: 18px; right: 18px; z-index: 20;
+    width: 38px; height: 38px; display: grid; place-items: center;
+    border-radius: 11px; border: 1px solid rgba(255, 255, 255, .14);
+    background: rgba(18, 22, 34, .42); color: rgba(236, 242, 255, .88);
+    cursor: pointer; backdrop-filter: blur(10px) saturate(1.2);
+    transition: background var(--fast) var(--ease), transform var(--fast) var(--ease),
+                border-color var(--fast) var(--ease);
+  }
+  #modeToggle:hover { background: rgba(38, 46, 66, .62); border-color: rgba(255, 255, 255, .26); }
+  #modeToggle:active { transform: scale(.94); }
+  #modeToggle svg { width: 18px; height: 18px; }
+
+  /* ── 小恐龙入口（右上角，模式按钮左边）──────────────── */
+  #gameBtn {
+    position: fixed; top: 18px; right: 64px; z-index: 20;
+    width: 38px; height: 38px; display: grid; place-items: center;
+    border-radius: 11px; border: 1px solid rgba(255, 255, 255, .14);
+    background: rgba(18, 22, 34, .42); color: rgba(236, 242, 255, .88);
+    cursor: pointer; backdrop-filter: blur(10px) saturate(1.2);
+    transition: background var(--fast) var(--ease), transform var(--fast) var(--ease),
+                border-color var(--fast) var(--ease);
+  }
+  #gameBtn:hover { background: rgba(38, 46, 66, .62); border-color: rgba(255, 255, 255, .26); }
+  #gameBtn:active { transform: scale(.94); }
+  #gameBtn svg { width: 18px; height: 18px; }
+
+  /* ── 组件看板 ─────────────────────────────────────── */
+  #widgets {
+    position: relative; z-index: 5;
+    width: min(1040px, 88vw); margin: 26px auto 0;
+    display: none; gap: 14px;
+    /* 跟着窗口宽度自适应：宽→三列，窄→自动折成两列/一列 */
+    grid-template-columns: repeat(auto-fit, minmax(clamp(180px, 17vw, 270px), 1fr));
+    align-items: start;
+    transition: opacity .30s ease, transform .36s cubic-bezier(.2, .9, .25, 1);
+  }
+  body[data-layout="widgets"] #widgets { display: grid; }
+  /* 切换时逐块淡出/淡入，而不是整块显隐 */
+  #widgets.wm-out { opacity: 0; transform: translateY(18px) scale(.975); }
+  #widgets .card {
+    transition: transform .36s cubic-bezier(.2, .9, .25, 1), opacity .28s ease;
+  }
+  #widgets.wm-out .card { opacity: 0; transform: translateY(16px) scale(.98); }
+  /* 右上角按钮点一下有反馈 */
+  #modeToggle { transition: background .2s ease, transform .28s cubic-bezier(.2, .9, .25, 1); }
+  #modeToggle.spin { transform: rotate(90deg) scale(.92); }
+  /* 切换动画进行中：关掉高开销模糊、加合成层提示，避免掉帧和"卡在半截" */
+  body.wm-anim .card { backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }
+  body.wm-anim #widgets { will-change: opacity, transform; }
+  body.wm-anim .stage { transition: none; }
+
+  /* 组件模式下靠 padding-bottom 把整列"顶"上去（可过渡），时钟同步缩小 */
+  body[data-layout="widgets"] .stage { padding-bottom: min(22vh, 210px); }
+  body[data-layout="widgets"] .clock { font-size: clamp(44px, 4.4vw, 66px); }
+  body[data-layout="widgets"] .dateline { margin-top: 6px; font-size: clamp(12px, .95vw, 14px); }
+  body[data-layout="widgets"] .searchwrap { margin-top: 16px; width: min(620px, 56vw); }
+  @keyframes widgetsIn {
+    from { opacity: 0; transform: translateY(12px); }
+    to { opacity: 1; transform: none; }
+  }
+
+  .card {
+    background: rgba(16, 20, 32, .48);
+    border: 1px solid rgba(255, 255, 255, .10);
+    border-radius: 14px; padding: clamp(11px, 1vw, 15px) clamp(11px, 1.1vw, 16px);
+    backdrop-filter: blur(14px) saturate(1.25);
+    color: #e8eefc; min-width: 0; align-self: start;
+  }
+  .card h3 {
+    margin: 0 0 11px; font-size: 12.5px; font-weight: 600;
+    letter-spacing: .3px; color: rgba(214, 226, 248, .78);
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  }
+  .card h3 .more { font-size: 11.5px; font-weight: 500; color: rgba(150, 180, 240, .8); cursor: pointer; }
+  .card h3 .more:hover { color: #9fc2ff; }
+
+  .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(74px, 1fr)); gap: 10px 8px; }
+  .tile {
+    position: relative; display: flex; flex-direction: column; align-items: center; gap: 6px;
+    padding: 6px 2px 4px; border-radius: 10px; cursor: pointer;
+    transition: background var(--fast) var(--ease), transform var(--fast) var(--ease);
+  }
+  .tile:hover { background: rgba(255, 255, 255, .07); transform: translateY(-1px); }
+  .tile .ico {
+    width: clamp(34px, 3.1vw, 46px); height: clamp(34px, 3.1vw, 46px);
+    border-radius: 12px; display: grid; place-items: center;
+    font-size: clamp(14px, 1.25vw, 18px); font-weight: 600; color: #fff;
+    box-shadow: 0 6px 16px rgba(0, 0, 0, .28), inset 0 1px 0 rgba(255, 255, 255, .25);
+  }
+  .tile .label {
+    max-width: clamp(64px, 6.4vw, 92px); font-size: clamp(10.5px, .85vw, 12px);
+    color: rgba(226, 234, 250, .82);
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+  .tile .del {
+    position: absolute; top: -2px; right: 2px; width: 18px; height: 18px;
+    border-radius: 50%; display: none; place-items: center;
+    background: rgba(10, 14, 22, .86); color: #ffb4b4; font-size: 12px; line-height: 1;
+  }
+  .tile:hover .del { display: grid; }
+  .tile.add .ico { background: rgba(255, 255, 255, .10); color: rgba(220, 232, 252, .9); font-size: 20px; }
+
+  .recents { display: flex; flex-direction: column; gap: 2px; }
+  .recents a {
+    display: flex; align-items: center; gap: 9px; padding: 6px 7px; border-radius: 8px;
+    color: rgba(228, 236, 250, .9); text-decoration: none; font-size: clamp(11.5px, .9vw, 13px);
+    transition: background var(--fast) var(--ease);
+  }
+  .recents a:hover { background: rgba(255, 255, 255, .07); }
+  .recents .dot { width: 22px; height: 22px; border-radius: 7px; flex: 0 0 22px; display: grid; place-items: center; font-size: 11px; font-weight: 600; color: #fff; }
+  .recents .t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .empty { font-size: 12px; color: rgba(200, 214, 236, .5); padding: 4px 2px 2px; }
+
+  .quick { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .quick button {
+    display: flex; align-items: center; gap: 8px; padding: 9px 10px; border-radius: 10px;
+    border: 1px solid rgba(255, 255, 255, .10); background: rgba(255, 255, 255, .05);
+    color: rgba(232, 240, 252, .92); font: inherit; font-size: 12.5px; cursor: pointer;
+    transition: background var(--fast) var(--ease), border-color var(--fast) var(--ease);
+  }
+  .quick button:hover { background: rgba(255, 255, 255, .10); border-color: rgba(255, 255, 255, .2); }
+  .quick svg { width: 15px; height: 15px; opacity: .85; }
+
+  /* ── 添加图标弹窗 ─────────────────────────────────── */
+  #shortcutMask {
+    position: fixed; inset: 0; z-index: 40; display: none;
+    background: rgba(6, 9, 16, .55); backdrop-filter: blur(6px);
+    place-items: center;
+  }
+  #shortcutMask.open { display: grid; }
+  .sheet {
+    width: min(420px, 92vw); border-radius: 16px; padding: 18px 18px 16px;
+    background: rgba(22, 27, 40, .96); border: 1px solid rgba(255, 255, 255, .12);
+    box-shadow: 0 24px 60px rgba(0, 0, 0, .45); color: #e9eefc;
+    animation: sheetIn var(--mid) var(--easeOut) both;
+  }
+  @keyframes sheetIn { from { opacity: 0; transform: translateY(10px) scale(.98); } to { opacity: 1; transform: none; } }
+  .sheet h4 { margin: 0 0 14px; font-size: 15px; }
+  .sheet label { display: block; font-size: 12px; color: rgba(206, 220, 244, .72); margin: 0 0 5px; }
+  .sheet input[type=text] {
+    width: 100%; box-sizing: border-box; margin-bottom: 12px; padding: 9px 11px;
+    border-radius: 9px; border: 1px solid rgba(255, 255, 255, .14);
+    background: rgba(255, 255, 255, .06); color: #eef3fd; font: inherit; font-size: 13px;
+  }
+  .sheet input[type=text]:focus { outline: none; border-color: #6f9cff; box-shadow: 0 0 0 3px rgba(111, 156, 255, .2); }
+  .swatches { display: flex; gap: 8px; margin: 2px 0 16px; flex-wrap: wrap; }
+  .swatch {
+    width: 22px; height: 22px; border-radius: 50%; cursor: pointer; border: 2px solid transparent;
+    transition: transform var(--fast) var(--ease), border-color var(--fast) var(--ease);
+  }
+  .swatch:hover { transform: scale(1.12); }
+  .swatch.on { border-color: #fff; }
+  .sheet .row2 { display: flex; justify-content: flex-end; gap: 9px; }
+  .sheet button {
+    padding: 9px 16px; border-radius: 9px; font: inherit; font-size: 13px; cursor: pointer;
+    border: 1px solid rgba(255, 255, 255, .16); background: rgba(255, 255, 255, .06); color: #e8eefc;
+  }
+  .sheet button.primary { background: #3b76f6; border-color: #3b76f6; color: #fff; }
+  .sheet button.primary:hover { background: #5285f8; }
+</style>
+</head>
+<body>
+<!-- 壁纸层：设置里选了本地图片/视频时铺在这里，默认隐藏（保留星空） -->
+<div id="wallpaper" aria-hidden="true"></div>
+<div class="wallshade" id="wallshade"></div>
+<div class="sky"></div>
+<div class="milkyway"></div>
+<canvas id="stars"></canvas>
+<div class="haze"></div>
+
+<main class="stage">
+  <div class="clock" id="clock">--:--</div>
+  <div class="dateline" id="dateline"></div>
+
+  <div class="searchwrap">
+    <div class="searchbar" id="bar">
+      <div class="engine" id="engine">
+        <button class="enginebtn" id="enginebtn" type="button" aria-haspopup="listbox" aria-expanded="false">
+          <span class="logo" id="enginelogo">B</span>
+          <span class="name" id="enginename">必应</span>
+          <svg class="caret" viewBox="0 0 12 12" fill="none" aria-hidden="true">
+            <path d="M2.5 4.5 6 8l3.5-3.5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+        </button>
+        <div class="menu" id="menu" role="listbox"></div>
+      </div>
+
+      <input id="q" type="text" placeholder="输入搜索内容或网址" autocomplete="off" spellcheck="false" />
+
+      <button class="go" id="go" type="button" title="搜索">
+        <svg width="19" height="19" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+          <circle cx="8.6" cy="8.6" r="5.6" stroke="currentColor" stroke-width="1.7"/>
+          <path d="m13 13 4 4" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>
+        </svg>
+      </button>
+    </div>
+  </div>
+
+  <section id="widgets" aria-label="widgets">
+    <div class="card">
+      <h3><span id="wpTitleSites">常用网站</span><span class="more" id="wpAddTop">+ 添加</span></h3>
+      <div class="tiles" id="shortcutTiles"></div>
+    </div>
+    <div class="card">
+      <h3><span id="wpTitleRecent">最近访问</span></h3>
+      <div class="recents" id="recentList"></div>
+    </div>
+    <div class="card">
+      <h3><span id="wpTitleQuick">快捷入口</span></h3>
+      <div class="quick" id="quickGrid"></div>
+    </div>
+  </section>
+
+</main>
+
+<button id="gameBtn" type="button" title="小恐龙">
+  <svg viewBox="0 0 20 20" fill="none" aria-hidden="true">
+    <path d="M5.4 12.6h6.2V8.4h3.6v1.8h-1.8v2.2H5.4z" fill="currentColor" stroke="none"/>
+    <rect x="7" y="4.2" width="4.4" height="3.6" rx="1" fill="currentColor" stroke="none"/>
+    <rect x="10" y="5.2" width="1.1" height="1.1" fill="#0b0e16" stroke="none"/>
+    <path d="M7 12.6v3M10.2 12.6v3" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/>
+  </svg>
+</button>
+
+<button id="modeToggle" type="button" title="切换简洁/组件">
+  <svg id="modeIcon" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+    <rect x="3" y="3" width="5.4" height="5.4" rx="1.6" stroke="currentColor" stroke-width="1.5"/>
+    <rect x="11.6" y="3" width="5.4" height="5.4" rx="1.6" stroke="currentColor" stroke-width="1.5"/>
+    <rect x="3" y="11.6" width="5.4" height="5.4" rx="1.6" stroke="currentColor" stroke-width="1.5"/>
+    <rect x="11.6" y="11.6" width="5.4" height="5.4" rx="1.6" stroke="currentColor" stroke-width="1.5"/>
+  </svg>
+</button>
+
+<div id="shortcutMask">
+  <div class="sheet">
+    <h4 id="sheetTitle">添加常用网站</h4>
+    <label id="labelName" for="scName">名称</label>
+    <input id="scName" type="text" autocomplete="off" spellcheck="false" />
+    <label id="labelUrl" for="scUrl">网址</label>
+    <input id="scUrl" type="text" autocomplete="off" spellcheck="false" placeholder="https://" />
+    <label id="labelColor">图标颜色</label>
+    <div class="swatches" id="scSwatches"></div>
+    <div class="row2">
+      <button type="button" id="scCancel">取消</button>
+      <button type="button" class="primary" id="scSave">保存</button>
+    </div>
+  </div>
+</div>
+
+<script>
+(function () {
+  "use strict";
+
+  // ── 语言（宿主通过 window.__awaStarSetLang 实时切换）─────────
+  var I18N = {
+    "zh-CN": {
+      title: "新标签页",
+      placeholder: "输入搜索内容或网址",
+      search: "搜索",
+      week: ["星期日", "星期一", "星期二", "星期三", "星期四", "星期五", "星期六"],
+      engines: { bing: "必应", bingcn: "必应 中国", google: "Google", baidu: "百度", ddg: "DuckDuckGo", sogou: "搜狗", zhihu: "知乎" }
+    },
+    "en-US": {
+      title: "New tab",
+      placeholder: "Search or enter address",
+      search: "Search",
+      week: ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"],
+      engines: { bing: "Bing", bingcn: "Bing China", google: "Google", baidu: "Baidu", ddg: "DuckDuckGo", sogou: "Sogou", zhihu: "Zhihu" }
+    }
+  };
+  var MONTHS_EN = ["January", "February", "March", "April", "May", "June",
+    "July", "August", "September", "October", "November", "December"];
+  var lang = "zh-CN";
+  function L() { return I18N[lang] || I18N["zh-CN"]; }
+  function engName(e) { var m = L().engines || {}; return m[e.id] || e.name; }
+
+  // ── 搜索引擎 ───────────────────────────────────────────
+  var ENGINES = [
+    { id: "bing",    name: "必应",        letter: "B", color: "#0a7ee0", url: "https://www.bing.com/search?q=" },
+    { id: "bingcn",  name: "必应 中国",   letter: "B", color: "#12a2a2", url: "https://cn.bing.com/search?q=" },
+    { id: "google",  name: "Google",      letter: "G", color: "#e0533d", url: "https://www.google.com/search?q=" },
+    { id: "baidu",   name: "百度",        letter: "百", color: "#2b5cff", url: "https://www.baidu.com/s?wd=" },
+    { id: "ddg",     name: "DuckDuckGo",  letter: "D", color: "#de5833", url: "https://duckduckgo.com/?q=" },
+    { id: "sogou",   name: "搜狗",        letter: "搜", color: "#f7a01e", url: "https://www.sogou.com/web?query=" },
+    { id: "zhihu",   name: "知乎",        letter: "知", color: "#0d6efd", url: "https://www.zhihu.com/search?q=" }
+  ];
+
+  var STORE_KEY = "minibrowser.newtab.engine";
+  var engineId = localStorage.getItem(STORE_KEY) || "bing";
+
+  // 与浏览器通信：引擎选择存到 BrowserStore，跨新标签页保持一致
+  var MB = (window.chrome && window.chrome.webview) ? window.chrome.webview : null;
+  function post(obj) { try { MB && MB.postMessage(obj); } catch (e) { } }
+
+  function engine() {
+    for (var i = 0; i < ENGINES.length; i++) if (ENGINES[i].id === engineId) return ENGINES[i];
+    return ENGINES[0];
+  }
+
+  function applyEngine(id) {
+    if (!id) return;
+    var known = false;
+    for (var i = 0; i < ENGINES.length; i++) if (ENGINES[i].id === id) known = true;
+    if (!known) return;
+    if (engineId !== id) {
+      engineId = id;
+      localStorage.setItem(STORE_KEY, engineId);
+      renderEngine();
+    }
+  }
+
+  window.__mbApplyEngine = applyEngine;
+
+  var engineBtn = document.getElementById("enginebtn");
+  var engineBox = document.getElementById("engine");
+  var engineLogo = document.getElementById("enginelogo");
+  var engineName = document.getElementById("enginename");
+  var menu = document.getElementById("menu");
+  var input = document.getElementById("q");
+
+  function renderEngine() {
+    var e = engine();
+    engineName.textContent = engName(e);
+    engineLogo.textContent = e.letter;
+    engineLogo.style.background = e.color;
+    var items = menu.querySelectorAll(".menuitem");
+    for (var i = 0; i < items.length; i++) {
+      items[i].classList.toggle("current", items[i].dataset.id === e.id);
+      var label = items[i].querySelector(".enlabel");
+      if (label) {
+        for (var k = 0; k < ENGINES.length; k++) {
+          if (ENGINES[k].id === items[i].dataset.id) { label.textContent = engName(ENGINES[k]); break; }
+        }
+      }
+    }
+  }
+
+  ENGINES.forEach(function (e) {
+    var item = document.createElement("button");
+    item.className = "menuitem";
+    item.type = "button";
+    item.dataset.id = e.id;
+    item.setAttribute("role", "option");
+    item.innerHTML =
+      '<span class="logo" style="background:' + e.color + '">' + e.letter + '</span>' +
+      '<span class="enlabel" style="flex:1 1 auto">' + engName(e) + '</span>' +
+      '<span class="check">✓</span>';
+    item.addEventListener("click", function (ev) {
+      ev.stopPropagation();
+      engineId = e.id;
+      localStorage.setItem(STORE_KEY, engineId);
+      renderEngine();
+      post({ cmd: "set", key: "searchEngine", value: engineId });
+      closeMenu();
+      input.focus();
+    });
+    menu.appendChild(item);
+  });
+
+  if (MB) {
+    MB.addEventListener("message", function (ev) {
+      var data = ev.data;
+      if (data && data.cmd === "data" && data.settings) {
+        if (data.uiLang) applyLang(data.uiLang);
+        applyWallpaper(data.settings.newTabWallpaper);
+        applyEngine(data.settings.searchEngine);
+      }
+    });
+    post({ cmd: "init" });
+  }
+
+  function openMenu() { engineBox.classList.add("open"); engineBtn.setAttribute("aria-expanded", "true"); }
+  function closeMenu() { engineBox.classList.remove("open"); engineBtn.setAttribute("aria-expanded", "false"); }
+
+  engineBtn.addEventListener("click", function (ev) {
+    ev.stopPropagation();
+    if (engineBox.classList.contains("open")) closeMenu(); else openMenu();
+  });
+
+  document.addEventListener("click", closeMenu);
+  document.addEventListener("keydown", function (ev) {
+    if (ev.key === "Escape") { closeMenu(); return; }
+
+    // 页面上没有别的可聚焦元素，"/" 直接进搜索框
+    if (ev.key === "/" && document.activeElement !== input) {
+      ev.preventDefault();
+      input.focus();
+      return;
+    }
+
+    if (ev.key === "Enter" && document.activeElement !== input) {
+      input.focus();
+    }
+  });
+
+  // ── 搜索 / 直达网址 ─────────────────────────────────────
+  function looksLikeUrl(text) {
+    if (/\s/.test(text)) return false;
+    if (/^[a-z][a-z0-9+.-]*:\/\//i.test(text)) return true;
+    return /^[^\s/]+\.[a-z]{2,}([/:?#].*)?$/i.test(text);
+  }
+
+  function submit() {
+    var text = input.value.trim();
+    if (!text) { input.focus(); return; }
+
+    if (looksLikeUrl(text)) {
+      location.href = /^[a-z][a-z0-9+.-]*:\/\//i.test(text) ? text : "https://" + text;
+      return;
+    }
+    location.href = engine().url + encodeURIComponent(text);
+  }
+
+  document.getElementById("go").addEventListener("click", function (ev) { ev.stopPropagation(); submit(); });
+  input.addEventListener("keydown", function (ev) {
+    if (ev.key === "Enter") { ev.preventDefault(); submit(); }
+  });
+
+  // ── 时间 / 日期 / 农历 / 世界时间 ───────────────────────
+  var clock = document.getElementById("clock");
+  var dateline = document.getElementById("dateline");
+
+  var WEEK = I18N["zh-CN"].week;
+
+  function pad(n) { return n < 10 ? "0" + n : "" + n; }
+
+  // 农历日在中文里有固定叫法：初一…初十、十一…十九、二十、廿一…廿九、三十
+  var LUNAR_DAY = {
+    1: "初一", 2: "初二", 3: "初三", 4: "初四", 5: "初五", 6: "初六", 7: "初七", 8: "初八", 9: "初九", 10: "初十",
+    11: "十一", 12: "十二", 13: "十三", 14: "十四", 15: "十五", 16: "十六", 17: "十七", 18: "十八", 19: "十九", 20: "二十",
+    21: "廿一", 22: "廿二", 23: "廿三", 24: "廿四", 25: "廿五", 26: "廿六", 27: "廿七", 28: "廿八", 29: "廿九", 30: "三十"
+  };
+
+  function lunarText(d) {
+    try {
+      var fmt = new Intl.DateTimeFormat("zh-CN-u-ca-chinese", { month: "long", day: "numeric" });
+      var parts = fmt.formatToParts(d);
+      var month = "", day = 0;
+      for (var i = 0; i < parts.length; i++) {
+        if (parts[i].type === "month") month = parts[i].value;
+        if (parts[i].type === "day") day = parseInt(parts[i].value, 10);
+      }
+      if (!month) return "";
+      return month + (LUNAR_DAY[day] || "");
+    } catch (e) {
+      return "";
+    }
+  }
+
+  function renderClock() {
+    var now = new Date();
+    clock.textContent = pad(now.getHours()) + ":" + pad(now.getMinutes());
+
+    if (lang === "en-US") {
+      dateline.textContent = L().week[now.getDay()] + ", " +
+        MONTHS_EN[now.getMonth()] + " " + now.getDate();
+      return;
+    }
+
+    var lunar = lunarText(now);
+    dateline.textContent =
+      (now.getMonth() + 1) + "月" + now.getDate() + "日 " + L().week[now.getDay()] +
+      (lunar ? "  " + lunar : "");
+  }
+
+  // 宿主推送语言：标题 / 占位符 / 按钮提示 / 引擎名 / 日期行
+  function applyLang(code) {
+    lang = (code === "en-US") ? "en-US" : "zh-CN";
+    document.documentElement.lang = lang;
+    document.title = L().title;
+    if (input) input.placeholder = L().placeholder;
+    var go = document.getElementById("go");
+    if (go) { go.title = L().search; go.setAttribute("aria-label", L().search); }
+    renderEngine();
+    renderClock();
+    // 组件看板的文案也要跟着切
+    var t = {
+      "zh-CN": { sites: "常用网站", recent: "最近访问", quick: "快捷入口", add: "+ 添加", sheet: "添加常用网站",
+                 name: "网站名称", url: "网址", color: "图标颜色", save: "保存", cancel: "取消" },
+      "en-US": { sites: "Sites", recent: "Recently visited", quick: "Quick links", add: "+ Add", sheet: "Add a site",
+                 name: "Site name", url: "URL", color: "Icon colour", save: "Save", cancel: "Cancel" }
+    }[lang];
+    var set = function (id, text) { var el = document.getElementById(id); if (el) el.textContent = text; };
+    set("wpTitleSites", t.sites); set("wpTitleRecent", t.recent); set("wpTitleQuick", t.quick);
+    set("wpAddTop", t.add); set("sheetTitle", t.sheet);
+    set("labelName", t.name); set("labelUrl", t.url);
+    set("labelColor", t.color);
+    set("scSave", t.save); set("scCancel", t.cancel);
+    var scName = document.getElementById("scName");
+    if (scName) scName.placeholder = t.name;
+    renderWidgets();
+  }
+  window.__awaStarSetLang = applyLang;
+
+  // ── 壁纸（宿主推 __awaStarSetWallpaper）────────────────
+  var WALL_HOST = "awastar.wallpaper";
+  var VIDEO_EXT = /\.(mp4|webm|m4v|mov)$/i;
+  var wallpaperBox = document.getElementById("wallpaper");
+  var wallshade = document.getElementById("wallshade");
+  var skyLayers = ["stars", "haze"];
+
+  function setSkyVisible(visible) {
+    var nodes = document.querySelectorAll(".sky, .milkyway, #stars, .haze");
+    for (var i = 0; i < nodes.length; i++) {
+      nodes[i].style.display = visible ? "" : "none";
+    }
+  }
+
+  function applyWallpaper(rel) {
+    rel = (rel || "").trim();
+    // 先清空上一次的壁纸
+    wallpaperBox.innerHTML = "";
+    wallpaperBox.style.backgroundImage = "";
+
+    if (!rel) {
+      wallpaperBox.style.display = "none";
+      wallshade.style.display = "none";
+      setSkyVisible(true);
+      return;
+    }
+
+    var url = "https://" + WALL_HOST + "/" + rel.split("/").map(encodeURIComponent).join("/");
+    if (VIDEO_EXT.test(rel)) {
+      var v = document.createElement("video");
+      v.src = url;
+      v.autoplay = true;
+      v.muted = true;
+      v.loop = true;
+      v.playsInline = true;
+      v.setAttribute("muted", "");
+      v.addEventListener("error", function () {
+        // 视频放不出来就退回星空，别留一块黑
+        wallpaperBox.innerHTML = "";
+        wallpaperBox.style.display = "none";
+        wallshade.style.display = "none";
+        setSkyVisible(true);
+      });
+      wallpaperBox.appendChild(v);
+    } else {
+      wallpaperBox.style.backgroundImage = 'url("' + url + '")';
+    }
+
+    wallpaperBox.style.display = "block";
+    wallshade.style.display = "block";
+    setSkyVisible(false);
+  }
+  window.__awaStarSetWallpaper = applyWallpaper;
+
+  // ── 简洁 / 组件 双模式 ─────────────────────────────────
+  var PALETTE = ["#3b76f6", "#e0533d", "#12a2a2", "#8b5cf6", "#f7a01e",
+                 "#22a06b", "#e0457b", "#6b7fa8"];
+  var pageState = { layout: "simple", shortcuts: [], recentSites: [] };
+  // ── 布局切换动画控制器 ───────────────────────────────
+  // 1) 单条时间轴，可排队，绝不停在半截；
+  // 2) 动画中收到宿主回推的数据不立即重绘（否则 innerHTML 重写会把过渡打断）；
+  // 3) 任何情况下 wmDone() 都会把状态收干净。
+  var wmBusy = false;
+  var layoutIntent = null;          // 用户刚点的目标，等宿主回推确认后才解除
+  var wmQueued = null;
+  var wmRenderQueued = false;
+  var wmTimers = [];
+  var scColor = PALETTE[0];
+
+  function colorOf(text) {
+    var h = 0;
+    for (var i = 0; i < text.length; i++) h = (h * 31 + text.charCodeAt(i)) >>> 0;
+    return PALETTE[h % PALETTE.length];
+  }
+
+  function hostOf(url) {
+    try { return new URL(url).host.replace(/^www\./, ""); } catch (e) { return url || ""; }
+  }
+
+  function initialOf(text) {
+    var t = (text || "").trim();
+    if (!t) return "?";
+    return t.charAt(0).toUpperCase();
+  }
+
+  function wmSchedule(fn, ms) { wmTimers.push(setTimeout(fn, ms)); }
+
+  function wmClearTimers() {
+    for (var i = 0; i < wmTimers.length; i++) clearTimeout(wmTimers[i]);
+    wmTimers = [];
+  }
+
+  function wmResetVisual() {
+    document.body.classList.remove("wm-anim");
+    var box = document.getElementById("widgets");
+    if (!box) return;
+    box.classList.remove("wm-out");
+    var cards = box.querySelectorAll(".card");
+    for (var i = 0; i < cards.length; i++) cards[i].style.transitionDelay = "";
+  }
+
+  // 收尾：一定会执行，负责把锁和视觉状态都复位
+  function wmDone() {
+    wmClearTimers();
+    wmBusy = false;
+    wmResetVisual();
+    if (wmRenderQueued) { wmRenderQueued = false; renderWidgets(); }
+    var q = wmQueued;
+    wmQueued = null;
+    if (q) {
+      var settled = document.body.dataset.layout === "widgets" ? "widgets" : "simple";
+      if (q !== settled) applyLayout(q);
+    }
+  }
+
+  function updateToggle() {
+    var tb = document.getElementById("modeToggle");
+    if (tb) {
+      tb.classList.add("spin");
+      setTimeout(function () { tb.classList.remove("spin"); }, 260);
+    }
+    var icon = document.getElementById("modeIcon");
+    var btn = document.getElementById("modeToggle");
+    if (!icon || !btn) return;
+    if (pageState.layout === "widgets") {
+      // 组件模式下按钮表示「收起」，画成单栏图标
+      icon.innerHTML = '<rect x="3" y="4.2" width="14" height="2.6" rx="1.3" fill="currentColor"/>' +
+                       '<rect x="3" y="9.2" width="9" height="2.6" rx="1.3" fill="currentColor"/>' +
+                       '<rect x="3" y="14.2" width="12" height="2.6" rx="1.3" fill="currentColor"/>';
+      btn.title = (lang === "en-US" ? "Switch to simple mode" : "切换到简洁模式");
+    } else {
+      icon.innerHTML = '<rect x="3" y="3" width="5.4" height="5.4" rx="1.6" stroke="currentColor" stroke-width="1.5"/>' +
+                       '<rect x="11.6" y="3" width="5.4" height="5.4" rx="1.6" stroke="currentColor" stroke-width="1.5"/>' +
+                       '<rect x="3" y="11.6" width="5.4" height="5.4" rx="1.6" stroke="currentColor" stroke-width="1.5"/>' +
+                       '<rect x="11.6" y="11.6" width="5.4" height="5.4" rx="1.6" stroke="currentColor" stroke-width="1.5"/>';
+      btn.title = (lang === "en-US" ? "Switch to widgets" : "切换到组件模式");
+    }
+  }
+
+  function applyLayout(layout) {
+    var next = layout === "widgets" ? "widgets" : "simple";
+    pageState.layout = next;          // 只记意图，真正落地由动画决定
+    updateToggle();
+
+    var box = document.getElementById("widgets");
+    if (!box) return;
+
+    // 动画还在跑：记下目标，结束时会自动接着执行（连续点也不会丢）
+    if (wmBusy) { wmQueued = next; return; }
+
+    var settled = document.body.dataset.layout === "widgets" ? "widgets" : "simple";
+    if (settled === next) {
+      if (wmRenderQueued) { wmRenderQueued = false; renderWidgets(); }
+      return;
+    }
+
+    wmBusy = true;
+    document.body.classList.add("wm-anim");
+
+    if (next === "widgets") {
+      // 先显示（display:none→grid 没有过渡），再让它从 wm-out 状态淡入
+      document.body.dataset.layout = "widgets";
+      box.classList.add("wm-out");
+      void box.offsetWidth;                        // 强制一帧，确立起点
+      requestAnimationFrame(function () {
+        requestAnimationFrame(function () {
+          box.classList.remove("wm-out");
+          var cards = box.querySelectorAll(".card");
+          for (var i = 0; i < cards.length; i++) cards[i].style.transitionDelay = (i * 55) + "ms";
+          wmSchedule(wmDone, 460);                 // 260ms 过渡 + 55*2 错峰 + 余量
+        });
+      });
+    } else {
+      box.classList.add("wm-out");
+      wmSchedule(function () {
+        document.body.dataset.layout = "simple";
+        box.classList.remove("wm-out");
+        wmSchedule(wmDone, 60);
+      }, 200);
+    }
+  }
+
+  function renderShortcuts() {
+    var box = document.getElementById("shortcutTiles");
+    if (!box) return;
+    box.innerHTML = "";
+    if (!pageState.shortcuts.length) {
+      var tip = document.createElement("div");
+      tip.className = "empty";
+      tip.style.gridColumn = "1 / -1";
+      tip.textContent = lang === "en-US"
+        ? "No shortcuts yet — click + to add"
+        : "还没有常用网站，点 + 添加一个";
+      box.appendChild(tip);
+    }
+    pageState.shortcuts.forEach(function (s) {
+      var tile = document.createElement("div");
+      tile.className = "tile";
+      tile.title = s.url;
+      var color = s.color || colorOf(s.name || s.url);
+      var name = s.name || hostOf(s.url);
+      tile.innerHTML =
+        '<div class="ico" style="background:linear-gradient(160deg,' + color + ',' + shade(color, -18) + ')">' +
+        initialOf(name) + '</div><div class="label">' + name + '</div><div class="del" title="删除">×</div>';
+      tile.querySelector(".ico").addEventListener("click", function () {
+        post({ cmd: "openUrlInNewTab", url: s.url });
+      });
+      tile.querySelector(".label").addEventListener("click", function () {
+        post({ cmd: "openUrlInNewTab", url: s.url });
+      });
+      tile.querySelector(".del").addEventListener("click", function (ev) {
+        ev.stopPropagation();
+        post({ cmd: "removeShortcut", url: s.url });
+      });
+      box.appendChild(tile);
+    });
+
+    var add = document.createElement("div");
+    add.className = "tile add";
+    add.innerHTML = '<div class="ico">+</div><div class="label">' +
+      (lang === "en-US" ? "Add" : "添加") + '</div>';
+    add.addEventListener("click", openSheet);
+    box.appendChild(add);
+  }
+
+  function shade(hex, percent) {
+    var c = (hex || "#3b76f6").replace("#", "");
+    if (c.length === 3) c = c[0] + c[0] + c[1] + c[1] + c[2] + c[2];
+    var num = parseInt(c, 16);
+    var r = Math.max(0, Math.min(255, (num >> 16) + Math.round(2.55 * percent)));
+    var g = Math.max(0, Math.min(255, ((num >> 8) & 0xff) + Math.round(2.55 * percent)));
+    var b = Math.max(0, Math.min(255, (num & 0xff) + Math.round(2.55 * percent)));
+    return "#" + ((1 << 24) + (r << 16) + (g << 8) + b).toString(16).slice(1);
+  }
+
+  function renderRecents() {
+    var box = document.getElementById("recentList");
+    if (!box) return;
+    box.innerHTML = "";
+    if (!pageState.recentSites.length) {
+      box.innerHTML = '<div class="empty">' + (lang === "en-US" ? "No history yet" : "还没有历史记录") + '</div>';
+      return;
+    }
+    pageState.recentSites.slice(0, 7).forEach(function (r) {
+      var a = document.createElement("a");
+      a.href = r.url;
+      a.title = r.title || r.url;
+      var color = colorOf(r.host || r.url);
+      a.innerHTML = '<span class="dot" style="background:' + color + '">' +
+        initialOf(r.host || r.title || "?") + '</span><span class="t">' +
+        (r.title || r.host || r.url) + '</span>';
+      a.addEventListener("click", function (ev) {
+        ev.preventDefault();
+        post({ cmd: "openUrlInNewTab", url: r.url });
+      });
+      box.appendChild(a);
+    });
+  }
+
+  function renderQuick() {
+    var box = document.getElementById("quickGrid");
+    if (!box) return;
+    var items = [
+      { k: "settings", t: lang === "en-US" ? "Settings" : "设置", u: "https://minibrowser.local/settings.html#appearance",
+        i: '<path d="M10 6.6a3.4 3.4 0 1 0 0 6.8 3.4 3.4 0 0 0 0-6.8Z" stroke="currentColor" stroke-width="1.4"/><path d="M10 2.6v1.8M10 15.6v1.8M3.6 10h1.8M14.6 10h1.8M5.5 5.5 6.8 6.8M13.2 13.2l1.3 1.3M14.5 5.5l-1.3 1.3M6.8 13.2l-1.3 1.3" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/>' },
+      { k: "history", t: lang === "en-US" ? "History" : "历史", u: "https://minibrowser.local/history.html",
+        i: '<circle cx="10" cy="10" r="6.6" stroke="currentColor" stroke-width="1.4"/><path d="M10 6.4V10l2.6 1.7" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>' },
+      { k: "bookmarks", t: lang === "en-US" ? "Favorites" : "收藏", u: "https://minibrowser.local/bookmarks.html",
+        i: '<path d="M6 3.4h8a1 1 0 0 1 1 1v12l-5-3.2-5 3.2v-12a1 1 0 0 1 1-1Z" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/>' },
+      { k: "extensions", t: lang === "en-US" ? "Extensions" : "扩展", u: "https://minibrowser.local/settings.html#extensions",
+        i: '<path d="M7.2 3.6h2v2.1a1.4 1.4 0 1 0 1.6 0V3.6h2a1 1 0 0 1 1 1v2.1h2.1v2a1.4 1.4 0 1 0 0 1.6h2.1v2a1 1 0 0 1-1 1H14v2.1h-2v-2.1a1.4 1.4 0 1 0-1.6 0v2.1h-2a1 1 0 0 1-1-1v-2.1H5.3v-2a1.4 1.4 0 1 0 0-1.6h2.1V4.6a1 1 0 0 1 1-1Z" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/>' }
+      , { k: "dino", t: lang === "en-US" ? "Dino" : "小恐龙", u: "https://minibrowser.local/games.html",
+        i: '<path d="M4 13.4h8.2V8.6h4.4v2.1h-2.2v2.7H4z" fill="currentColor" stroke="none"/><rect x="6" y="3.6" width="5.6" height="4.4" rx="1" fill="currentColor" stroke="none"/><rect x="9.8" y="4.8" width="1.4" height="1.4" fill="#000" stroke="none"/><path d="M6 13.4v3.2M10 13.4v3.2" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/>' }
+    ];
+    box.innerHTML = "";
+    items.forEach(function (it) {
+      var b = document.createElement("button");
+      b.type = "button";
+      b.innerHTML = '<svg viewBox="0 0 20 20" fill="none">' + it.i + '</svg><span>' + it.t + '</span>';
+      b.addEventListener("click", function () { post({ cmd: "openUrlInNewTab", url: it.u }); });
+      box.appendChild(b);
+    });
+  }
+
+  function renderWidgets() {
+    renderShortcuts();
+    renderRecents();
+    renderQuick();
+  }
+
+  // 添加图标弹窗
+  var mask = document.getElementById("shortcutMask");
+
+  function buildSwatches() {
+    var box = document.getElementById("scSwatches");
+    if (!box || box.children.length) return;
+    PALETTE.forEach(function (c, i) {
+      var d = document.createElement("div");
+      d.className = "swatch" + (i === 0 ? " on" : "");
+      d.style.background = c;
+      d.dataset.color = c;
+      d.addEventListener("click", function () {
+        scColor = c;
+        Array.prototype.forEach.call(box.children, function (x) { x.classList.remove("on"); });
+        d.classList.add("on");
+      });
+      box.appendChild(d);
+    });
+  }
+
+  function openSheet() {
+    buildSwatches();
+    scColor = PALETTE[0];
+    Array.prototype.forEach.call(document.getElementById("scSwatches").children, function (x, i) {
+      x.classList.toggle("on", i === 0);
+    });
+    document.getElementById("scName").value = "";
+    document.getElementById("scUrl").value = "";
+    mask.classList.add("open");
+    setTimeout(function () { document.getElementById("scUrl").focus(); }, 30);
+  }
+
+  function closeSheet() { mask.classList.remove("open"); }
+
+  document.getElementById("scCancel").addEventListener("click", closeSheet);
+  mask.addEventListener("click", function (ev) { if (ev.target === mask) closeSheet(); });
+  document.getElementById("scSave").addEventListener("click", function () {
+    var url = document.getElementById("scUrl").value.trim();
+    var name = document.getElementById("scName").value.trim();
+    if (!url) { document.getElementById("scUrl").focus(); return; }
+    post({ cmd: "addShortcut", url: url, name: name, color: scColor });
+    closeSheet();
+  });
+  document.getElementById("wpAddTop").addEventListener("click", openSheet);
+
+  document.getElementById("gameBtn").addEventListener("click", function () {
+    post({ cmd: "openUrlInNewTab", url: "https://minibrowser.local/games.html" });
+  });
+
+  document.getElementById("modeToggle").addEventListener("click", function () {
+    var next = pageState.layout === "widgets" ? "simple" : "widgets";
+    // 记住用户意图：在宿主把这个值存下来回推之前，别让旧的推送把布局拽回去
+    layoutIntent = next;
+    applyLayout(next);
+    renderWidgets();
+    post({ cmd: "set", key: "newTabLayout", value: next });
+  });
+
+  // 宿主推过来的整包数据（SendDataToPage 的 cmd=data）
+  function applyData(payload) {
+    if (!payload) return;
+    var s = payload.settings || {};
+    applyFonts(s);
+    pageState.shortcuts = payload.shortcuts || [];
+    pageState.recentSites = payload.recentSites || [];
+    var pushed = s.newTabLayout || "simple";
+    // 用户刚切过去的布局还没存回来之前，这次推送里的旧值不算数
+    if (layoutIntent) {
+      if (pushed === layoutIntent) layoutIntent = null;
+    } else {
+      applyLayout(pushed);
+    }
+    applyWallpaper(s.newTabWallpaper || "");
+    if (s.searchEngine) applyEngine(s.searchEngine);
+    // 动画进行中别重绘卡片（innerHTML 重写会把过渡打断，甚至"卡住"）
+    if (wmBusy) wmRenderQueued = true; else renderWidgets();
+  }
+  window.__awaStarApplyData = applyData;
+
+  // ── 字体 ──
+  function applyFonts(s) {
+    if (!s) return;
+    if (s.uiFontStack) document.documentElement.style.setProperty("--ui-font", s.uiFontStack);
+    if (s.monoFontStack) document.documentElement.style.setProperty("--mono-font", s.monoFontStack);
+  }
+  window.__awaStarSetFont = function (ui, mono) {
+    if (ui) document.documentElement.style.setProperty("--ui-font", ui);
+    if (mono) document.documentElement.style.setProperty("--mono-font", mono);
+  };
+
+  try {
+    if (window.chrome && window.chrome.webview) {
+      window.chrome.webview.addEventListener("message", function (ev) {
+        var d = ev.data;
+        if (!d || typeof d !== "object") return;
+        if (d.cmd === "data") applyData(d);
+      });
+    }
+  } catch (e) { }
+
+  renderEngine();
+  renderClock();
+  setInterval(renderClock, 15000);
+
+  // ── 星空 ───────────────────────────────────────────────
+  var canvas = document.getElementById("stars");
+  var ctx = canvas.getContext("2d");
+  var stars = [];
+  var dpr = Math.min(window.devicePixelRatio || 1, 2);
+  var W = 0, H = 0, t0 = 0;
+
+  function seedStars() {
+    W = canvas.width = Math.floor(innerWidth * dpr);
+    H = canvas.height = Math.floor(innerHeight * dpr);
+    canvas.style.width = innerWidth + "px";
+    canvas.style.height = innerHeight + "px";
+
+    var count = Math.round((innerWidth * innerHeight) / 5200);
+    stars = [];
+    for (var i = 0; i < count; i++) {
+      var x = Math.random() * W;
+      var y = Math.random() * H * 0.82;      // 靠近地平线星星密度低一些
+      var depth = Math.random();
+      stars.push({
+        x: x,
+        y: y,
+        r: (0.5 + depth * 1.5) * dpr,
+        base: 0.20 + depth * 0.62,
+        speed: 0.0007 + Math.random() * 0.0022,
+        phase: Math.random() * Math.PI * 2,
+        warm: Math.random() > 0.82
+      });
+    }
+  }
+
+  function draw(ts) {
+    if (!t0) t0 = ts;
+    ctx.clearRect(0, 0, W, H);
+    for (var i = 0; i < stars.length; i++) {
+      var s = stars[i];
+      var a = s.base * (0.62 + 0.38 * Math.sin(s.phase + ts * s.speed));
+      ctx.beginPath();
+      ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2);
+      ctx.fillStyle = s.warm
+        ? "rgba(255, 224, 196, " + a.toFixed(3) + ")"
+        : "rgba(235, 242, 255, " + a.toFixed(3) + ")";
+      ctx.fill();
+    }
+    requestAnimationFrame(draw);
+  }
+
+  seedStars();
+  requestAnimationFrame(draw);
+
+  var resizeTimer = 0;
+  addEventListener("resize", function () {
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(seedStars, 180);
+  });
+
+  // 打开新标签页直接能打字（和 Edge 一致）
+  addEventListener("load", function () { input.focus(); });
+  setTimeout(function () { input.focus(); }, 60);
+
+  // 向宿主要一份数据（布局/快捷方式/最近访问），顺便让宿主把壁纸也补上
+  post({ cmd: "init" });
+})();
+</script>
+</body>
+</html>

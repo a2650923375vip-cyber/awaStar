@@ -1,0 +1,254 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>历史记录</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='12' fill='none' stroke='%237fd0ff' stroke-width='2.6'/%3E%3Cpath d='M16 9v7l5 3' stroke='%237fd0ff' stroke-width='2.6' stroke-linecap='round' fill='none'/%3E%3C/svg%3E#history" />
+<style>
+  :root {
+    --bg: #14161b;
+    --panel: #1b1e24;
+    --panel2: #21252c;
+    --line: rgba(255, 255, 255, .08);
+    --text: #e8eaee;
+    --muted: rgba(255, 255, 255, .52);
+    --accent: #7fb8ff;
+    --danger: #ff7a7a;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font: 14px/1.5 var(--ui-font, "Segoe UI", "Microsoft YaHei UI", system-ui, sans-serif);
+    display: flex;
+    flex-direction: column;
+  }
+  header {
+    position: sticky; top: 0; z-index: 5;
+    display: flex; align-items: center; gap: 12px;
+    padding: 14px 22px;
+    background: rgba(20, 22, 27, .88);
+    backdrop-filter: blur(16px);
+    border-bottom: 1px solid var(--line);
+  }
+  h1 { font-size: 15px; font-weight: 600; margin: 0; letter-spacing: .02em; }
+  .count { font-size: 12px; color: var(--muted); }
+  .grow { flex: 1; }
+  input[type="search"] {
+    width: 280px; max-width: 40vw;
+    padding: 7px 12px;
+    border-radius: 8px;
+    border: 1px solid var(--line);
+    background: var(--panel2);
+    color: var(--text);
+    outline: none;
+    transition: border-color .18s ease, background .18s ease;
+  }
+  input[type="search"]:focus { border-color: rgba(127, 184, 255, .65); background: #262b33; }
+  button {
+    font: inherit; color: var(--text);
+    background: var(--panel2);
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    padding: 6px 12px;
+    cursor: pointer;
+    transition: background .15s ease, transform .1s ease, border-color .15s ease;
+  }
+  button:hover { background: #2b313a; border-color: rgba(255, 255, 255, .16); }
+  button:active { transform: scale(.97); }
+  button.danger { color: var(--danger); }
+  main { flex: 1; overflow-y: auto; padding: 6px 12px 40px; }
+  .day {
+    display: flex; align-items: center; gap: 10px;
+    padding: 16px 12px 8px;
+    font-size: 12px; color: var(--muted); letter-spacing: .06em;
+  }
+  .day::after { content: ""; flex: 1; height: 1px; background: var(--line); }
+  .row {
+    display: flex; align-items: center; gap: 12px;
+    padding: 9px 12px;
+    border-radius: 9px;
+    cursor: pointer;
+    transition: background .13s ease;
+    animation: fadein .22s ease both;
+  }
+  .row:hover { background: var(--panel); }
+  .fav {
+    width: 26px; height: 26px; flex: 0 0 26px;
+    border-radius: 7px;
+    background: var(--panel2);
+    display: grid; place-items: center;
+    font-size: 12px; color: var(--accent); font-weight: 600;
+    overflow: hidden;
+  }
+  .fav img { width: 16px; height: 16px; }
+  .meta { min-width: 0; flex: 1; }
+  .title { font-size: 13.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .url { font-size: 11.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .time { font-size: 11.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .del {
+    opacity: 0; border: none; background: transparent; padding: 4px 6px; border-radius: 6px;
+    transition: opacity .13s ease, background .13s ease;
+  }
+  .row:hover .del { opacity: 1; }
+  .del:hover { background: rgba(255, 122, 122, .16); }
+  .empty { text-align: center; color: var(--muted); padding: 60px 0; font-size: 13px; }
+  @keyframes fadein { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>历史记录</h1>
+  <span class="count" id="count"></span>
+  <span class="grow"></span>
+  <input type="search" id="q" placeholder="搜索历史" autocomplete="off" spellcheck="false" />
+  <button class="danger" id="clear">清空全部</button>
+</header>
+<main id="list"><div class="empty">正在加载…</div></main>
+
+<script>
+(function () {
+  "use strict";
+
+  var raw = [];
+  var listEl = document.getElementById("list");
+  var countEl = document.getElementById("count");
+  var qEl = document.getElementById("q");
+
+  function post(obj) {
+    try { window.chrome.webview.postMessage(obj); } catch (e) { }
+  }
+
+  function host(url) {
+    try { return new URL(url).hostname.replace(/^www\./, ""); } catch (e) { return url; }
+  }
+
+  function dayKey(ms) {
+    var d = new Date(ms);
+    var today = new Date();
+    var yesterday = new Date(Date.now() - 86400000);
+    function same(a, b) {
+      return a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
+    }
+    if (same(d, today)) return "今天";
+    if (same(d, yesterday)) return "昨天";
+    return (d.getMonth() + 1) + "月" + d.getDate() + "日";
+  }
+
+  function timeText(ms) {
+    var d = new Date(ms);
+    return String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0");
+  }
+
+  function render() {
+    var needle = (qEl.value || "").trim().toLowerCase();
+    var items = raw.filter(function (h) {
+      if (!needle) return true;
+      return (h.title || "").toLowerCase().indexOf(needle) >= 0 ||
+             (h.url || "").toLowerCase().indexOf(needle) >= 0;
+    });
+
+    countEl.textContent = items.length + " 条";
+    listEl.innerHTML = "";
+
+    if (items.length === 0) {
+      var e = document.createElement("div");
+      e.className = "empty";
+      e.textContent = needle ? "没有匹配的历史记录" : "还没有历史记录";
+      listEl.appendChild(e);
+      return;
+    }
+
+    var currentDay = null;
+    items.forEach(function (h, index) {
+      var day = dayKey(h.last);
+      if (day !== currentDay) {
+        currentDay = day;
+        var d = document.createElement("div");
+        d.className = "day";
+        d.textContent = day;
+        listEl.appendChild(d);
+      }
+
+      var row = document.createElement("div");
+      row.className = "row";
+      row.style.animationDelay = Math.min(index, 24) * 12 + "ms";
+      row.title = h.url;
+
+      var fav = document.createElement("div");
+      fav.className = "fav";
+      fav.textContent = host(h.url).charAt(0).toUpperCase();
+      row.appendChild(fav);
+
+      var meta = document.createElement("div");
+      meta.className = "meta";
+      var t = document.createElement("div");
+      t.className = "title";
+      t.textContent = h.title || h.url;
+      var u = document.createElement("div");
+      u.className = "url";
+      u.textContent = h.url;
+      meta.appendChild(t);
+      meta.appendChild(u);
+      row.appendChild(meta);
+
+      var time = document.createElement("div");
+      time.className = "time";
+      time.textContent = timeText(h.last);
+      row.appendChild(time);
+
+      var del = document.createElement("button");
+      del.className = "del";
+      del.textContent = "✕";
+      del.title = "从历史记录中删除";
+      del.addEventListener("click", function (ev) {
+        ev.stopPropagation();
+        raw = raw.filter(function (x) { return x.url !== h.url; });
+        post({ cmd: "delHistory", url: h.url });
+        render();
+      });
+      row.appendChild(del);
+
+      row.addEventListener("click", function () {
+        post({ cmd: "open", url: h.url });
+      });
+
+      listEl.appendChild(row);
+    });
+  }
+
+  window.chrome.webview.addEventListener("message", function (ev) {
+    var data = ev.data;
+    if (!data || data.cmd !== "data") return;
+    applyFonts(data.settings);
+    raw = (data.history || []).slice().sort(function (a, b) { return b.last - a.last; });
+    render();
+  });
+
+  function applyFonts(s) {
+    if (!s) return;
+    if (s.uiFontStack) document.documentElement.style.setProperty("--ui-font", s.uiFontStack);
+    if (s.monoFontStack) document.documentElement.style.setProperty("--mono-font", s.monoFontStack);
+  }
+  window.__awaStarSetFont = function (ui, mono) {
+    if (ui) document.documentElement.style.setProperty("--ui-font", ui);
+    if (mono) document.documentElement.style.setProperty("--mono-font", mono);
+  };
+
+  qEl.addEventListener("input", render);
+  qEl.focus();
+
+  document.getElementById("clear").addEventListener("click", function () {
+    if (raw.length === 0) return;
+    post({ cmd: "clearHistory" });
+    raw = [];
+    render();
+  });
+
+  post({ cmd: "init" });
+})();
+</script>
+</body>
+</html>

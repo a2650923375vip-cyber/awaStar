@@ -1,0 +1,623 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>小恐龙</title>
+<style>
+  :root {
+    --bg: #120f16;
+    --fg: #e9e6ef;
+    --dim: #8e8798;
+    --ui-font: "Segoe UI", "Microsoft YaHei", system-ui, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; }
+  body {
+    background: var(--bg);
+    color: var(--fg);
+    font-family: var(--ui-font);
+    overflow: hidden;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+  #stage { position: fixed; inset: 0; }
+  canvas { display: block; width: 100%; height: 100%; }
+
+  .hint {
+    position: fixed;
+    left: 50%;
+    bottom: 26px;
+    transform: translateX(-50%);
+    font-size: 12.5px;
+    color: var(--dim);
+    letter-spacing: .2px;
+    text-align: center;
+    pointer-events: none;
+    transition: opacity .35s;
+  }
+  .hint b { color: var(--fg); font-weight: 600; }
+
+  .actions {
+    position: fixed;
+    right: 16px;
+    bottom: 18px;
+    display: flex;
+    gap: 8px;
+    opacity: 0;
+    transition: opacity .25s;
+  }
+  body.over .actions, body.paused .actions { opacity: 1; }
+  .actions button {
+    appearance: none;
+    border: 1px solid rgba(255,255,255,.16);
+    background: rgba(255,255,255,.08);
+    color: var(--fg);
+    font: inherit;
+    font-size: 13px;
+    padding: 7px 14px;
+    border-radius: 8px;
+    cursor: pointer;
+    transition: background .15s, border-color .15s, transform .1s;
+  }
+  .actions button:hover { background: rgba(255,255,255,.14); border-color: rgba(255,255,255,.26); }
+  .actions button:active { transform: scale(.97); }
+
+  .touchpad { position: fixed; inset: 0; display: none; }
+  body.touch .touchpad { display: block; }
+  .touchpad div {
+    position: absolute; bottom: 0; width: 50%; height: 38%;
+  }
+  .touchpad .jump { right: 0; }
+  .touchpad .duck { left: 0; }
+</style>
+</head>
+<body>
+<div id="stage"><canvas id="cv"></canvas></div>
+<div class="hint" id="hint"></div>
+<div class="actions">
+  <button type="button" id="btnAgain"></button>
+  <button type="button" id="btnHome"></button>
+</div>
+<div class="touchpad"><div class="duck"></div><div class="jump"></div></div>
+
+<script>
+(function () {
+  "use strict";
+
+  var LANG = (navigator.language || "zh-CN").toLowerCase().indexOf("en") === 0 ? "en" : "zh";
+  var T = {
+    zh: {
+      start: "按 <b>空格</b> 或者点一下开始 · <b>↑</b> 跳 · <b>↓</b> 蹲 · <b>P</b> 暂停",
+      running: "↑/空格 跳 · ↓ 蹲 · P 暂停",
+      over: "再来一局",
+      pause: "已暂停",
+      resume: "继续",
+      home: "回新标签页",
+      best: "最高",
+      score: "得分",
+      newRecord: "新纪录！",
+      duck: "蹲",
+      jump: "跳"
+    },
+    en: {
+      start: "Press <b>Space</b> or tap to start · <b>↑</b> jump · <b>↓</b> duck · <b>P</b> pause",
+      running: "↑/Space jump · ↓ duck · P pause",
+      over: "Play again",
+      pause: "Paused",
+      resume: "Resume",
+      home: "Back to new tab",
+      best: "HI",
+      score: "SCORE",
+      newRecord: "New record!",
+      duck: "DUCK",
+      jump: "JUMP"
+    }
+  }[LANG];
+
+  var cv = document.getElementById("cv");
+  var ctx = cv.getContext("2d");
+  var hint = document.getElementById("hint");
+  var btnAgain = document.getElementById("btnAgain");
+  var btnHome = document.getElementById("btnHome");
+  var BEST_KEY = "awastar.dino.best";
+
+  // ---------- 画布 ----------
+  var W = 0, H = 0, dpr = 1, U = 4;         // U: 像素单位（让 dino 在不同 DPI 下保持锐利）
+  function resize() {
+    dpr = Math.max(1, Math.min(2.5, window.devicePixelRatio || 1));
+    W = cv.clientWidth; H = cv.clientHeight;
+    cv.width = Math.round(W * dpr);
+    cv.height = Math.round(H * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.imageSmoothingEnabled = false;
+    U = Math.max(2, Math.min(6, Math.round(H / 150)));
+    layout();
+  }
+  window.addEventListener("resize", resize);
+
+  var groundY = 0, dinoBaseY = 0;
+  function layout() {
+    groundY = Math.round(H * 0.74);
+    dinoBaseY = groundY;
+    if (world && world.clouds) world.clouds.forEach(function (c) { c.y = Math.min(c.y, groundY - 40 * U); });
+  }
+
+  // ---------- 状态 ----------
+  var state = "idle";          // idle | run | over | paused
+  var world = null;
+  var best = Number(localStorage.getItem(BEST_KEY) || 0) || 0;
+  var flash = 0;               // 新纪录闪烁计时
+  var lastT = 0, acc = 0;
+
+  function reset() {
+    world = {
+      t: 0,
+      score: 0,
+      speed: 5.6,          // 单位：像素单位/帧（60fps）
+      dino: { y: 0, vy: 0, duck: false, legT: 0, dead: false },
+      obstacles: [],
+      clouds: [],
+      nextSpawn: 90,
+      groundDots: [],
+      night: 0,            // 0 白天 → 1 夜晚
+      nightTarget: 0,
+      record: false
+    };
+    for (var i = 0; i < 6; i++) {
+      world.groundDots.push({ x: Math.random() * W, w: (1 + Math.random() * 2) * U, h: Math.max(1, U * 0.6) });
+    }
+    spawnCloud(true);
+    hint.innerHTML = T.start;
+    hint.style.opacity = 1;
+  }
+
+  function spawnCloud(init) {
+    var c = {
+      x: init ? Math.random() * W : W + 40,
+      y: groundY - (60 + Math.random() * 90) * U * 0.55,
+      s: 0.7 + Math.random() * 0.7
+    };
+    world.clouds.push(c);
+  }
+
+  // ---------- 精灵（全部用矩形画，零外部资源） ----------
+  function rect(x, y, w, h) { ctx.fillRect(x, y, w, h); }
+
+  // ---------- 恐龙（位图精灵：'X' 实心，'.' 透明；u = 一个像素单位） ----------
+  var DINO_BODY = [
+    "....................",
+    "............XXXXXXX.",
+    "...........XXXXXXXXX",
+    "...........XXX.XXXXX",
+    "...........XXXXXXXXX",
+    "...........XXXXXXX..",
+    "...........XXXXXX...",
+    "X..........XXXXX....",
+    "XX........XXXXXXX...",
+    "XXX......XXXXXXXX...",
+    "XXXX....XXXXXXXXX...",
+    "XXXXXXXXXXXXXXXX....",
+    ".XXXXXXXXXXXXXXX....",
+    "..XXXXXXXXXXXXX.....",
+    "...XXXXXXXXXXX......",
+    "....XXXXXXXXXX......",
+    "....XXXXXXXXX.......",
+    "....XXXXXXXX........"
+  ];
+  var DINO_LEGS_A = [                 // 双腿落地
+    "....XXX..XXXX.......",
+    "....XXX..XXXX.......",
+    "....XXX..XXX........",
+    "....XX...XXX........"
+  ];
+  var DINO_LEGS_B = [                 // 前腿抬起
+    "....XXX..XXXX.......",
+    "....XXX..XXX........",
+    "....XX....XX........",
+    "....XX.............."
+  ];
+  var DINO_LEGS_AIR = [               // 空中：双腿收起
+    "....XXX..XXXX.......",
+    "....XXX..XXXX.......",
+    ".....XX...XXX.......",
+    "............XX......"
+  ];
+  var DUCK_BODY = [
+    "...........................",
+    "...............XXXXXXXX....",
+    "..............XXXXXXXXXX...",
+    "..............XXX.XXXXXXX..",
+    "..............XXXXXXXXXX...",
+    "..............XXXXXXXXX....",
+    "XXXXXXXXXXXXXX.......XX....",
+    ".XXXXXXXXXXXXXXXXXXXXXX....",
+    "..XXXXXXXXXXXXXXXXXXXX.....",
+    "...XXXXXXXXXXXXXXXXX.......",
+    "....XXXXXXXXXXXXXX.........",
+    "....XXX....XXXX............"
+  ];
+
+  function drawSprite(rows, x, y, u) {
+    var color = ink();
+    for (var r = 0; r < rows.length; r++) {
+      var row = rows[r], start = -1;
+      for (var c = 0; c <= row.length; c++) {
+        var on = c < row.length && row.charAt(c) === "X";
+        if (on && start < 0) start = c;
+        if (!on && start >= 0) {
+          ctx.fillStyle = color;
+          ctx.fillRect(x + start * u, y + r * u, (c - start) * u, u);
+          start = -1;
+        }
+      }
+    }
+  }
+
+  function drawDino(x, baseY) {
+    var d = world.dino, u = U;
+    if (d.duck) {
+      drawSprite(DUCK_BODY, x - 4 * u, baseY - DUCK_BODY.length * u, u);
+      return;
+    }
+    drawSprite(DINO_BODY, x, baseY - 22 * u, u);
+    var legs;
+    if (d.y < -1) legs = DINO_LEGS_AIR;
+    else legs = (Math.floor(d.legT) % 2) ? DINO_LEGS_B : DINO_LEGS_A;
+    drawSprite(legs, x, baseY - 22 * u + DINO_BODY.length * u, u);
+  }
+
+  function drawCactus(o) {
+    var u = U, x = o.x, g = groundY;
+    ctx.fillStyle = ink();
+    if (o.kind === 0) {                  // 小仙人掌 ~11x18
+      rect(x + 4 * u, g - 18 * u, 3 * u, 18 * u);          // 主干
+      rect(x + 1 * u, g - 14 * u, 2 * u, 5 * u);           // 左臂竖
+      rect(x + 1 * u, g - 10 * u, 4 * u, 2 * u);           // 左臂横
+      rect(x + 8 * u, g - 12 * u, 2 * u, 5 * u);           // 右臂竖
+      rect(x + 7 * u, g - 8 * u, 3 * u, 2 * u);            // 右臂横
+    } else {                             // 大仙人掌 ~15x28
+      rect(x + 6 * u, g - 28 * u, 5 * u, 28 * u);          // 主干
+      rect(x + 1 * u, g - 23 * u, 3 * u, 9 * u);           // 左臂竖
+      rect(x + 1 * u, g - 16 * u, 6 * u, 3 * u);           // 左臂横
+      rect(x + 11 * u, g - 19 * u, 3 * u, 9 * u);          // 右臂竖
+      rect(x + 10 * u, g - 12 * u, 4 * u, 3 * u);          // 右臂横
+    }
+  }
+
+  var BIRD_UP = [
+    "..........XXXXXXX...",
+    "........XXXXXXXXXXX.",
+    "..XXX...XXXX.XXXXXX.",
+    ".XXXXX..XXXXXXXXXX..",
+    "..XXX.....XXXXXXX...",
+    "..........XX........",
+    "....................",
+    "...................."
+  ];
+  var BIRD_DOWN = [
+    "....................",
+    "....................",
+    "..XXX...............",
+    ".XXXXX..XXXXXXXXXX..",
+    "..XXX...XXXX.XXXXXX.",
+    "........XXXXXXXXXXX.",
+    "..........XXXXXXX...",
+    "..........XX........"
+  ];
+  function drawBird(o) {
+    var rows = ((o.phase | 0) % 2) ? BIRD_DOWN : BIRD_UP;
+    drawSprite(rows, o.x, o.y, U);
+  }
+
+  // ---------- 配色（昼夜插值） ----------
+  var DAY = { bg: "#f7f5fb", ink: "#2a2733" };
+  var NIGHT = { bg: "#121016", ink: "#e7e3ee" };
+  function mix(a, b, t) {
+    function h2r(h) { return [parseInt(h.substr(1, 2), 16), parseInt(h.substr(3, 2), 16), parseInt(h.substr(5, 2), 16)]; }
+    var A = h2r(a), B = h2r(b);
+    var r = Math.round(A[0] + (B[0] - A[0]) * t);
+    var g = Math.round(A[1] + (B[1] - A[1]) * t);
+    var bl = Math.round(A[2] + (B[2] - A[2]) * t);
+    return "rgb(" + r + "," + g + "," + bl + ")";
+  }
+  function bg() { return mix(DAY.bg, NIGHT.bg, world ? world.night : 0); }
+  function ink() { return mix(DAY.ink, NIGHT.ink, world ? world.night : 0); }
+
+  // ---------- 物理/更新 ----------
+  function jump() {
+    if (state === "idle") { startGame(); return; }
+    if (state === "over") { startGame(); return; }
+    if (state === "paused") { setPaused(false); return; }
+    var d = world.dino;
+    if (d.y >= -1 && !d.duck) {
+      d.vy = -1080;          // px/s
+      d.y = -0.5;
+    }
+  }
+  function endJump() {                      // 松手截断，跳跃高度可控
+    var d = world.dino;
+    if (d.vy < -420) d.vy = -420;
+  }
+  function duck(on) {
+    if (state !== "run") return;
+    world.dino.duck = !!on && world.dino.y >= 0;
+  }
+
+  function hitbox() {
+    var u = U, d = world.dino;
+    if (d.duck) return { x: 60, y: dinoBaseY + d.y - 10 * u, w: 19 * u, h: 9 * u };
+    return { x: 62, y: dinoBaseY + d.y - 21 * u, w: 17 * u, h: 20 * u };
+  }
+
+  function spawnObstacle() {
+    var u = U, w = world;
+    var birdChance = w.score > 220 ? 0.28 : 0;
+    if (Math.random() < birdChance) {
+      var lanes = [groundY - 22 * u, groundY - 34 * u, groundY - 46 * u];
+      w.obstacles.push({ type: "bird", x: W + 20, y: lanes[(Math.random() * lanes.length) | 0], phase: 0, w: 24 * u, h: 10 * u });
+    } else if (Math.random() < 0.45) {
+      w.obstacles.push({ type: "cactus", kind: 1, x: W + 20, w: 14 * u, h: 27 * u });
+    } else {
+      w.obstacles.push({ type: "cactus", kind: 0, x: W + 20, w: 14 * u, h: 17 * u });
+    }
+    var base = 58 + Math.random() * 55;
+    w.nextSpawn = Math.max(42, base - w.speed * 4.2);
+  }
+
+  function update(dt) {
+    var w = world, u = U;
+    if (state !== "run" && state !== "over") return;
+
+    if (state === "run") {
+      w.t += dt;
+      w.speed = Math.min(15.5, w.speed + dt * 0.42);
+      w.score += dt * w.speed * 0.9;
+
+      var wantNight = Math.floor(w.score / 700) % 2 === 1 ? 1 : 0;
+      w.nightTarget = wantNight;
+      w.night += (w.nightTarget - w.night) * Math.min(1, dt * 2.4);
+
+      // dino
+      var d = w.dino;
+      d.vy += 2900 * dt;              // 重力 px/s²
+      d.y += d.vy * dt;
+      if (d.y >= 0) { d.y = 0; d.vy = 0; }
+      if (d.y === 0) d.legT += dt * (6 + w.speed * 0.55);
+
+      // 障碍
+      w.nextSpawn -= dt * 60;
+      if (w.nextSpawn <= 0) spawnObstacle();
+      for (var i = w.obstacles.length - 1; i >= 0; i--) {
+        var o = w.obstacles[i];
+        o.x -= w.speed * dt * 60;
+        if (o.type === "bird") o.phase += dt * 7;
+        if (o.x + o.w < -40) w.obstacles.splice(i, 1);
+      }
+
+      // 地面碎点
+      w.groundDots.forEach(function (g) {
+        g.x -= w.speed * dt * 60;
+        if (g.x < -10) { g.x = W + Math.random() * 80; g.w = (1 + Math.random() * 2) * u; }
+      });
+      // 云
+      w.clouds.forEach(function (c) { c.x -= w.speed * dt * 18 * c.s; });
+      if (w.clouds.length < 4 && Math.random() < dt * 0.5) spawnCloud(false);
+      w.clouds = w.clouds.filter(function (c) { return c.x > -160; });
+
+      // 碰撞
+      var hb = hitbox();
+      for (var k = 0; k < w.obstacles.length; k++) {
+        var ob = w.obstacles[k];
+        var bx = ob.x + 2 * u, by = ob.type === "bird" ? ob.y : groundY - ob.h;
+        var bw = ob.w - 4 * u, bh = ob.type === "bird" ? 9 * u : ob.h;
+        if (hb.x < bx + bw && hb.x + hb.w > bx && hb.y < by + bh && hb.y + hb.h > by) {
+          gameOver();
+          break;
+        }
+      }
+    } else {
+      // over 状态保持地面滚动停止
+    }
+  }
+
+  function gameOver() {
+    state = "over";
+    world.dino.dead = true;
+    document.body.classList.add("over");
+    var s = Math.floor(world.score);
+    if (s > best) {
+      best = s;
+      localStorage.setItem(BEST_KEY, String(best));
+      world.record = true;
+      flash = 1.6;
+    }
+    btnAgain.textContent = T.over;
+    hint.innerHTML = world.record ? T.newRecord : "";
+    hint.style.opacity = world.record ? 1 : 0;
+  }
+
+  function startGame() {
+    reset();
+    state = "run";
+    document.body.classList.remove("over", "paused");
+    hint.innerHTML = T.running;
+    hint.style.opacity = 0.85;
+    btnAgain.textContent = T.over;
+  }
+
+  function setPaused(on) {
+    if (on) {
+      if (state !== "run") return;
+      state = "paused";
+      document.body.classList.add("paused");
+      hint.innerHTML = T.pause;
+      hint.style.opacity = 1;
+      btnAgain.textContent = T.resume;
+    } else {
+      if (state !== "paused") return;
+      state = "run";
+      document.body.classList.remove("paused");
+      hint.innerHTML = T.running;
+      hint.style.opacity = 0.85;
+      btnAgain.textContent = T.over;
+    }
+  }
+
+  // ---------- 绘制 ----------
+  function draw() {
+    var w = world, u = U;
+    ctx.fillStyle = bg();
+    ctx.fillRect(0, 0, W, H);
+
+    // 云
+    ctx.fillStyle = mix("#cfc9dd", "#2b2734", w.night);
+    w.clouds.forEach(function (c) {
+      var cw = 46 * u * c.s, ch = 6 * u * c.s;
+      ctx.globalAlpha = 0.75;
+      rect(c.x, c.y, cw, ch);
+      rect(c.x + cw * 0.18, c.y - ch * 0.9, cw * 0.5, ch);
+      ctx.globalAlpha = 1;
+    });
+
+    // 地面线 + 碎点
+    ctx.fillStyle = ink();
+    rect(0, groundY, W, Math.max(1, u * 0.55));
+    w.groundDots.forEach(function (g) { rect(g.x, groundY + 5 * u, g.w, g.h); });
+
+    // 障碍
+    w.obstacles.forEach(function (o) {
+      if (o.type === "bird") drawBird(o); else drawCactus(o);
+    });
+
+    // 恐龙
+    drawDino(58, dinoBaseY + w.dino.y);
+
+    // 分数
+    var s = Math.floor(w.score);
+    var txt = ("00000" + s).slice(-5);
+    var hi = ("00000" + Math.max(best, s)).slice(-5);
+    ctx.fillStyle = ink();
+    ctx.font = "600 " + Math.round(13 * (U / 4) + 6) + "px " + getComputedStyle(document.body).fontFamily;
+    ctx.textAlign = "right";
+    ctx.textBaseline = "top";
+    var pad = 18, lh = Math.round(18 * (U / 4) + 8);
+    ctx.globalAlpha = 0.55;
+    ctx.fillText(T.best, W - pad - 78, pad);
+    ctx.globalAlpha = 1;
+    ctx.fillText(hi, W - pad, pad);
+    ctx.globalAlpha = 0.55;
+    ctx.fillText(T.score, W - pad - 78, pad + lh);
+    ctx.globalAlpha = 1;
+    ctx.fillText(txt, W - pad, pad + lh);
+
+    if (flash > 0) {
+      ctx.globalAlpha = Math.min(1, flash) * 0.9;
+      ctx.fillStyle = ink();
+      ctx.textAlign = "center";
+      ctx.fillText(T.newRecord, W / 2, groundY - 100 * u);
+      ctx.globalAlpha = 1;
+      ctx.textAlign = "right";
+    }
+
+    // 重开遮罩
+    if (state === "over") {
+      ctx.fillStyle = bg();
+      ctx.globalAlpha = 0.72;
+      ctx.fillRect(0, 0, W, H);
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = ink();
+      ctx.textAlign = "center";
+      ctx.font = "600 " + Math.round(20 * (U / 4) + 8) + "px " + getComputedStyle(document.body).fontFamily;
+      ctx.fillText(T.score + " " + txt + "    " + T.best + " " + hi, W / 2, H / 2 - 18);
+      ctx.font = "400 " + Math.round(14 * (U / 4) + 6) + "px " + getComputedStyle(document.body).fontFamily;
+      ctx.globalAlpha = 0.7;
+      ctx.fillText(LANG === "en" ? "Press Space / Enter to play again" : "按 空格 / 回车 再来一局", W / 2, H / 2 + 22);
+      ctx.globalAlpha = 1;
+      ctx.textAlign = "right";
+    }
+  }
+
+  function loop(ts) {
+    if (!lastT) lastT = ts;
+    var dt = Math.min(0.05, (ts - lastT) / 1000);
+    lastT = ts;
+    if (flash > 0) flash -= dt;
+    if (!W || !H) resize();          // 首帧前布局还没算出来时补一次
+    try {
+      update(dt);
+      draw();
+    } catch (err) {
+      // 单帧异常不应该让整个循环停摆
+      if (window.console && console.error) console.error(err);
+    }
+    requestAnimationFrame(loop);
+  }
+
+  // ---------- 输入 ----------
+  function onKeyDown(e) {
+    var k = e.key;
+    if (k === " " || k === "Spacebar" || k === "ArrowUp" || k === "w" || k === "W") {
+      e.preventDefault(); jump(); return;
+    }
+    if (k === "ArrowDown" || k === "s" || k === "S") { e.preventDefault(); duck(true); return; }
+    if (k === "p" || k === "P") { e.preventDefault(); setPaused(state === "run"); return; }
+    if (k === "Enter") { e.preventDefault(); if (state === "over" || state === "idle") startGame(); return; }
+    if (k === "Escape") { e.preventDefault(); goHome(); return; }
+  }
+  function onKeyUp(e) {
+    var k = e.key;
+    if (k === " " || k === "Spacebar" || k === "ArrowUp" || k === "w" || k === "W") endJump();
+    if (k === "ArrowDown" || k === "s" || k === "S") duck(false);
+  }
+  window.addEventListener("keydown", onKeyDown);
+  window.addEventListener("keyup", onKeyUp);
+
+  // 触屏：上半屏跳、下半屏蹲
+  var isTouch = ("ontouchstart" in window) && matchMedia("(pointer: coarse)").matches;
+  if (isTouch) document.body.classList.add("touch");
+  document.querySelector(".touchpad .jump").addEventListener("touchstart", function (e) { e.preventDefault(); jump(); }, { passive: false });
+  document.querySelector(".touchpad .jump").addEventListener("touchend", function (e) { e.preventDefault(); endJump(); }, { passive: false });
+  document.querySelector(".touchpad .duck").addEventListener("touchstart", function (e) { e.preventDefault(); duck(true); }, { passive: false });
+  document.querySelector(".touchpad .duck").addEventListener("touchend", function (e) { e.preventDefault(); duck(false); }, { passive: false });
+
+  // 点击画布 = 跳（桌面也方便）
+  cv.addEventListener("mousedown", function (e) { if (e.button === 0) jump(); });
+  cv.addEventListener("mouseup", function () { endJump(); });
+
+  // 失焦 / 切标签自动暂停，避免"回来已经撞死"
+  window.addEventListener("blur", function () { if (state === "run") setPaused(true); });
+  document.addEventListener("visibilitychange", function () {
+    if (document.hidden && state === "run") setPaused(true);
+  });
+
+  function goHome() {
+    try { window.chrome.webview.postMessage({ cmd: "openUrlInNewTab", url: "https://minibrowser.local/newtab.html" }); } catch (e) { }
+  }
+  btnAgain.addEventListener("click", function () {
+    if (state === "paused") setPaused(false); else startGame();
+  });
+  btnHome.addEventListener("click", goHome);
+
+  // ---------- 启动 ----------
+  resize();
+  reset();
+  requestAnimationFrame(loop);
+
+  // 供自动化验证用（只有带 ?debug=1 才暴露）
+  if (location.search.indexOf("debug=1") >= 0) {
+    window.__dino = {
+      start: startGame,
+      jump: jump,
+      pause: function (v) { setPaused(v !== false); },
+      state: function () { return state; },
+      score: function () { return Math.floor(world.score); },
+      setScore: function (v) { world.score = v; },
+      crash: function () { gameOver(); },
+      best: function () { return best; }
+    };
+  }
+})();
+</script>
+</body>
+</html>

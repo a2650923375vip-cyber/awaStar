@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>收藏夹</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M16 5l3.4 6.9 7.6 1.1-5.5 5.3 1.3 7.5L16 22.3l-6.8 3.5 1.3-7.5L5 13l7.6-1.1z' fill='%237fb8ff'/%3E%3C/svg%3E#bm" />
+<style>
+  :root {
+    --bg: #14161b;
+    --panel: #1b1e24;
+    --panel2: #21252c;
+    --line: rgba(255, 255, 255, .08);
+    --text: #e8eaee;
+    --muted: rgba(255, 255, 255, .52);
+    --accent: #7fb8ff;
+    --danger: #ff7a7a;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font: 14px/1.5 var(--ui-font, "Segoe UI", "Microsoft YaHei UI", system-ui, sans-serif);
+    display: flex;
+    flex-direction: column;
+  }
+  header {
+    position: sticky; top: 0; z-index: 5;
+    display: flex; align-items: center; gap: 12px;
+    padding: 14px 22px;
+    background: rgba(20, 22, 27, .88);
+    backdrop-filter: blur(16px);
+    border-bottom: 1px solid var(--line);
+  }
+  h1 { font-size: 15px; font-weight: 600; margin: 0; letter-spacing: .02em; }
+  .count { font-size: 12px; color: var(--muted); }
+  .grow { flex: 1; }
+  input[type="search"] {
+    width: 260px; max-width: 38vw;
+    padding: 7px 12px;
+    border-radius: 8px;
+    border: 1px solid var(--line);
+    background: var(--panel2);
+    color: var(--text);
+    outline: none;
+    transition: border-color .18s ease, background .18s ease;
+  }
+  input[type="search"]:focus { border-color: rgba(127, 184, 255, .65); background: #262b33; }
+  main { flex: 1; overflow-y: auto; padding: 18px 22px 40px; }
+  .grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+    gap: 12px;
+  }
+  .card {
+    position: relative;
+    display: flex; align-items: center; gap: 12px;
+    padding: 13px 14px;
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    cursor: pointer;
+    transition: transform .14s ease, background .14s ease, border-color .14s ease;
+    animation: pop .24s cubic-bezier(.2, .8, .3, 1) both;
+  }
+  .card:hover { background: var(--panel2); border-color: rgba(127, 184, 255, .38); transform: translateY(-2px); }
+  .card:active { transform: translateY(0) scale(.99); }
+  .fav {
+    width: 34px; height: 34px; flex: 0 0 34px;
+    border-radius: 9px;
+    background: #262b33;
+    display: grid; place-items: center;
+    font-size: 15px; font-weight: 600; color: var(--accent);
+  }
+  .meta { min-width: 0; flex: 1; }
+  .title { font-size: 13.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .host { font-size: 11.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .del {
+    position: absolute; top: 6px; right: 6px;
+    width: 22px; height: 22px;
+    display: grid; place-items: center;
+    border: none; border-radius: 6px;
+    background: rgba(255, 122, 122, .13);
+    color: var(--danger);
+    font-size: 11px; cursor: pointer;
+    opacity: 0;
+    transition: opacity .13s ease, background .13s ease;
+  }
+  .card:hover .del { opacity: 1; }
+  .del:hover { background: rgba(255, 122, 122, .26); }
+  .empty { text-align: center; color: var(--muted); padding: 70px 0; font-size: 13px; }
+  .empty b { display: block; font-size: 15px; color: var(--text); margin-bottom: 6px; font-weight: 500; }
+  @keyframes pop { from { opacity: 0; transform: translateY(6px) scale(.98); } to { opacity: 1; transform: none; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>收藏夹</h1>
+  <span class="count" id="count"></span>
+  <span class="grow"></span>
+  <input type="search" id="q" placeholder="搜索收藏" autocomplete="off" spellcheck="false" />
+</header>
+<main><div class="grid" id="grid"></div></main>
+
+<script>
+(function () {
+  "use strict";
+
+  var raw = [];
+  var grid = document.getElementById("grid");
+  var countEl = document.getElementById("count");
+  var qEl = document.getElementById("q");
+
+  function post(obj) {
+    try { window.chrome.webview.postMessage(obj); } catch (e) { }
+  }
+
+  function host(url) {
+    try { return new URL(url).hostname.replace(/^www\./, ""); } catch (e) { return url; }
+  }
+
+  function render() {
+    var needle = (qEl.value || "").trim().toLowerCase();
+    var items = raw.filter(function (b) {
+      if (!needle) return true;
+      return (b.title || "").toLowerCase().indexOf(needle) >= 0 ||
+             (b.url || "").toLowerCase().indexOf(needle) >= 0;
+    });
+
+    countEl.textContent = items.length ? items.length + " 个收藏" : "";
+    grid.innerHTML = "";
+
+    if (items.length === 0) {
+      var e = document.createElement("div");
+      e.className = "empty";
+      e.innerHTML = needle
+        ? "没有匹配的收藏"
+        : "<b>收藏夹还是空的</b>把常去的网页点地址栏右边的 ☆ 存起来，之后从 ＋ 按钮的菜单里就能找到。";
+      grid.appendChild(e);
+      return;
+    }
+
+    items.forEach(function (b, i) {
+      var card = document.createElement("div");
+      card.className = "card";
+      card.style.animationDelay = Math.min(i, 20) * 14 + "ms";
+      card.title = b.url;
+
+      var fav = document.createElement("div");
+      fav.className = "fav";
+      fav.textContent = host(b.url).charAt(0).toUpperCase();
+      card.appendChild(fav);
+
+      var meta = document.createElement("div");
+      meta.className = "meta";
+      var t = document.createElement("div");
+      t.className = "title";
+      t.textContent = b.title || b.url;
+      var h = document.createElement("div");
+      h.className = "host";
+      h.textContent = host(b.url);
+      meta.appendChild(t);
+      meta.appendChild(h);
+      card.appendChild(meta);
+
+      var del = document.createElement("button");
+      del.className = "del";
+      del.textContent = "✕";
+      del.title = "移除收藏";
+      del.addEventListener("click", function (ev) {
+        ev.stopPropagation();
+        raw = raw.filter(function (x) { return x.url !== b.url; });
+        post({ cmd: "delBookmark", url: b.url });
+        render();
+      });
+      card.appendChild(del);
+
+      card.addEventListener("click", function () { post({ cmd: "open", url: b.url }); });
+      card.addEventListener("auxclick", function (ev) {
+        if (ev.button === 1) { ev.preventDefault(); post({ cmd: "openUrlInNewTab", url: b.url }); }
+      });
+
+      grid.appendChild(card);
+    });
+  }
+
+  window.chrome.webview.addEventListener("message", function (ev) {
+    var data = ev.data;
+    if (!data || data.cmd !== "data") return;
+    applyFonts(data.settings);
+    raw = (data.bookmarks || []).slice().sort(function (a, b) { return b.created - a.created; });
+    render();
+  });
+
+  function applyFonts(s) {
+    if (!s) return;
+    if (s.uiFontStack) document.documentElement.style.setProperty("--ui-font", s.uiFontStack);
+    if (s.monoFontStack) document.documentElement.style.setProperty("--mono-font", s.monoFontStack);
+  }
+  window.__awaStarSetFont = function (ui, mono) {
+    if (ui) document.documentElement.style.setProperty("--ui-font", ui);
+    if (mono) document.documentElement.style.setProperty("--mono-font", mono);
+  };
+
+  qEl.addEventListener("input", render);
+  qEl.focus();
+
+  post({ cmd: "init" });
+})();
+</script>
+</body>
+</html>
