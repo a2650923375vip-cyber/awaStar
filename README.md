@@ -126,6 +126,7 @@ docs/screenshots/              README 用截图
 - 设置页 `#lab` 直接访问会落到「关于」pane（hash 路由未注册该 id，从侧栏点击正常）
 - 版本检查 / 自动更新**尚未实现**
 - 安装包未签名，SmartScreen 会拦一次
+- 你也可以随时提交你的Issues来帮我维护awaStar
 
 ---
 
