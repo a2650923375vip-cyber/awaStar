@@ -7,7 +7,7 @@
   <img src="docs/screenshots/newtab.png" width="780" alt="新标签页">
 </p>
 
-当前版本：**0.0.2-Alpha** ｜ 平台：Windows 10 1809+ / Windows 11 x64 ｜ 外壳：WinUI 3 (Windows App SDK) ｜ 内核：WebView2 Runtime 159+
+当前版本：**0.0.2.1-Alpha** ｜ 平台：Windows 10 1809+ / Windows 11 x64 ｜ 外壳：WinUI 3 (Windows App SDK) ｜ 内核：WebView2 Runtime 159+
 
 ---
 
@@ -153,6 +153,12 @@ Copyright (C) 2026 awaRRtf
 
 本项目与 Microsoft、Google 无关联；「awaStar」为个人项目名称。
 ## 更新记录
+
+### 0.0.2.1-Alpha
+
+- **修复**：点下载链接（`.exe` / `.zip` / `.mp4` 等）会误报「连接被中断」错误页。下载其实成功了——只是 WebView2 为了转下载主动中断了这次导航，现在不再盖错误页，页面原地不动
+- **修复**：收藏夹抽屉 / 标签搜索 / 查找栏关闭后焦点留在界面上，接着按快捷键或打字没反应；现在关闭时自动把焦点还给网页
+- **修复**：收藏夹抽屉和标签搜索能同时叠着开；现在互斥，且 `Esc` 能关掉收藏夹
 
 ### 0.0.2-Alpha
 

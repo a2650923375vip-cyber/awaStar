@@ -223,7 +223,10 @@ public sealed partial class MainWindow
         if (status is "ConnectionAborted" or "ConnectionReset")
         {
             await Task.Delay(450);
-            if (IsRecentlyDownloaded(failedUrl))
+            // 两种判据：①确实匹配到刚记录的下载；②URL 本身就是下载类资源。
+            // ② 是兜底 —— GitHub Release 会 302 到 objects.githubusercontent.com，
+            // 记录的最终 URL 和触发导航的 URL 对不上，只靠 ① 会漏。
+            if (IsRecentlyDownloaded(failedUrl) || LooksLikeDownloadUrl(failedUrl))
             {
                 Log($"[neterror] 该地址正在下载，跳过错误页: {failedUrl}");
                 return;
@@ -343,6 +346,23 @@ public sealed partial class MainWindow
         catch (Exception ex)
         {
             ExtLog($"[neterror] 复制详情失败: {ex.Message}");
+        }
+    }
+
+    /// <summary>URL 后缀像不像"点了就下载"的资源（导航会被 WebView2 主动中断）。</summary>
+    private static bool LooksLikeDownloadUrl(string url)
+    {
+        try
+        {
+            var ext = Path.GetExtension(new Uri(url).AbsolutePath).ToLowerInvariant();
+            return ext is ".exe" or ".msi" or ".msix" or ".appx" or ".zip" or ".7z" or ".rar"
+                or ".apk" or ".dmg" or ".iso" or ".tar" or ".gz"
+                or ".mp4" or ".mkv" or ".mp3" or ".flac" or ".wav"
+                or ".pdf" or ".docx" or ".xlsx" or ".pptx" or ".epub";
+        }
+        catch
+        {
+            return false;
         }
     }
 }
