@@ -1,0 +1,75 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows10.0.19041.0</TargetFramework>
+    <TargetPlatformMinVersion>10.0.17763.0</TargetPlatformMinVersion>
+    <RootNamespace>MiniBrowser</RootNamespace>
+    <AssemblyName>awaStar</AssemblyName>
+    <Product>awaStar</Product>
+    <AssemblyTitle>awaStar</AssemblyTitle>
+    <Version>0.0.2</Version>
+    <InformationalVersion>0.0.2-Alpha</InformationalVersion>
+    <FileVersion>0.0.2.0</FileVersion>
+    <ApplicationIcon>Assets\awaStar.ico</ApplicationIcon>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <Nullable>enable</Nullable>
+    <LangVersion>latest</LangVersion>
+    <ImplicitUsings>enable</ImplicitUsings>
+
+    <!-- WinUI 3 -->
+    <UseWinUI>true</UseWinUI>
+    <EnableMsixTooling>true</EnableMsixTooling>
+
+    <!-- 非打包(unpackaged) + Windows App SDK 自带运行时：
+         双击 exe 就能跑，不需要 MSIX，也不需要在机器上预装 Windows App Runtime -->
+    <WindowsPackageType>None</WindowsPackageType>
+    <WindowsAppSDKSelfContained>true</WindowsAppSDKSelfContained>
+
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <Platforms>x64</Platforms>
+    <PublishReadyToRun>false</PublishReadyToRun>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.WindowsAppSDK" Version="2.7.2" />
+    <PackageReference Include="Microsoft.Windows.SDK.BuildTools" Version="10.0.28000.3231" />
+    <!-- 只读内核密码库(Login Data)时用；纯托管 + e_sqlite3 原生库，不需要装驱动 -->
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="8.0.10" />
+    <PackageReference Include="NAudio" Version="2.2.1" />
+    <!-- DPAPI：自己的密码库整份加密落盘 -->
+    <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="8.0.0" />
+  </ItemGroup>
+
+  <!-- 内置页面（新标签页 / 历史 / 收藏 / 设置）都是本地 HTML，通过 WebView2 的虚拟域名
+       minibrowser.local 提供，不走 file://（file:// 下 fetch/localStorage 行为不一致） -->
+  <ItemGroup>
+    <None Remove="Assets\*.html" />
+    <Content Include="Assets\*.html">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+    <!-- 应用图标：exe 图标走 ApplicationIcon，窗口/任务栏图标运行时用 AppWindow.SetIcon -->
+    <Content Include="Assets\awaStar.ico">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+    <Content Include="Assets\awaStar.png">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+
+    <!-- 关于页「创作者」卡用的头像；漏了它 publish 出来就是空白圆 -->
+    <Content Include="Assets\awaStar-avatar.jpg">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+    <!-- 内置字体：XAML 用 ttf/otf，内置页用 woff2（同名不同格式） -->
+    <None Remove="Assets\Fonts\**" />
+    <Content Include="Assets\Fonts\**">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+    <!-- 内置壁纸：随应用一起发布，用户开箱即有（不需要任何外部目录） -->
+    <None Remove="Assets\Wallpapers\**" />
+    <Content Include="Assets\Wallpapers\**">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+  </ItemGroup>
+
+</Project>

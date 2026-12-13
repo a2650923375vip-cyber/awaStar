@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>无法访问此页面</title>
+<style>
+  :root {
+    --bg: #14161b; --panel: #1b1e25; --panel2: #22262f; --line: #2b303a;
+    --text: #e7e9ee; --dim: #9aa3b2; --danger: #f7768e; --accent: #7aa2f7;
+    --ui-font: "Segoe UI Variable Display", "Segoe UI", "Microsoft YaHei UI", system-ui, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font: 14px/1.6 var(--ui-font);
+    display: flex; align-items: center; justify-content: center;
+    padding: 24px;
+  }
+  .wrap { width: 100%; max-width: 620px; }
+  .art { display: flex; justify-content: center; margin-bottom: 22px; }
+  .art svg { width: 132px; height: 132px; opacity: .92; }
+  h1 { font-size: 24px; font-weight: 600; text-align: center; margin: 0 0 10px; }
+  .sub { text-align: center; color: var(--dim); font-size: 13.5px; margin-bottom: 6px; }
+  .code {
+    display: flex; justify-content: center; margin: 14px 0 22px;
+  }
+  .code span {
+    padding: 4px 12px; border-radius: 8px; font-size: 12.5px; font-weight: 600;
+    letter-spacing: .4px; color: #ffc9d2; background: rgba(247,118,142,.12);
+    border: 1px solid rgba(247,118,142,.28);
+    font-family: Consolas, "Cascadia Mono", monospace;
+  }
+  .actions { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; }
+  button {
+    font: inherit; font-size: 13.5px; padding: 9px 18px; border-radius: 9px; cursor: pointer;
+    color: var(--text); background: var(--panel2); border: 1px solid var(--line);
+    transition: background .15s ease, border-color .15s ease, transform .1s ease;
+  }
+  button:hover { background: #2b3038; border-color: #3a4150; }
+  button:active { transform: translateY(1px); }
+  button.primary {
+    color: #eaf1ff; border-color: rgba(122,162,247,.45);
+    background: linear-gradient(135deg, rgba(76,139,245,.28), rgba(139,92,246,.24));
+  }
+  details {
+    margin-top: 24px; border: 1px solid var(--line); border-radius: 12px;
+    background: var(--panel); padding: 0 16px;
+  }
+  summary {
+    cursor: pointer; padding: 13px 0; font-size: 13px; color: var(--dim);
+    list-style: none; display: flex; align-items: center; gap: 8px;
+  }
+  summary::-webkit-details-marker { display: none; }
+  summary::before { content: "▸"; font-size: 11px; transition: transform .15s ease; }
+  details[open] summary::before { transform: rotate(90deg); }
+  .kv { display: grid; grid-template-columns: 96px 1fr; gap: 8px 14px; padding: 4px 0 16px; font-size: 12.5px; }
+  .kv .k { color: var(--dim); }
+  .kv .v { word-break: break-all; font-family: Consolas, "Cascadia Mono", monospace; }
+  .tip {
+    margin-top: 18px; color: var(--dim); font-size: 12px; text-align: center; line-height: 1.8;
+  }
+  .tip b { color: var(--text); font-weight: 500; }
+  .online-hint {
+    margin-top: 16px; text-align: center; font-size: 12.5px; color: #9be2a8;
+    display: none;
+  }
+</style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="art" aria-hidden="true">
+      <svg viewBox="0 0 120 120" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <path d="M34 78h46a17 17 0 0 0 2-33.9A25 25 0 0 0 33.4 51A14 14 0 0 0 34 78Z"
+              stroke="#5b6474" stroke-width="4" stroke-linejoin="round"/>
+        <path d="M52 60l16 16M68 60l-16 16" stroke="#f7768e" stroke-width="4" stroke-linecap="round"/>
+      </svg>
+    </div>
+
+    <h1 id="title">无法访问此页面</h1>
+    <div class="sub" id="sub">网页可能暂时无法访问，或者它已永久性地移动到了新地址。</div>
+    <div class="code"><span id="code">ERR_FAILED</span></div>
+
+    <div class="actions">
+      <button class="primary" id="btnRetry">重新加载</button>
+      <button id="btnTroubleshoot">运行网络疑难解答</button>
+      <button id="btnCopy">复制详情</button>
+    </div>
+
+    <div class="online-hint" id="onlineHint">网络已恢复，点上面的「重新加载」再试一次。</div>
+
+    <details>
+      <summary>详细信息</summary>
+      <div class="kv">
+        <div class="k">网址</div><div class="v" id="kUrl">—</div>
+        <div class="k">错误</div><div class="v" id="kError">—</div>
+        <div class="k">时间</div><div class="v" id="kTime">—</div>
+        <div class="k">内核</div><div class="v" id="kEngine">—</div>
+        <div class="k">系统</div><div class="v" id="kOs">—</div>
+      </div>
+    </details>
+
+    <div class="tip">
+      如果其它网站也打不开，先确认网线 / Wi-Fi 与路由是否正常，再检查<b>代理与防火墙</b>设置。<br>
+      「运行网络疑难解答」会调起 Windows 自带的诊断工具。
+    </div>
+  </div>
+
+<script>
+(function () {
+  const q = new URLSearchParams(location.search);
+  const url = q.get('u') || '';
+  const code = q.get('c') || 'ERR_FAILED';
+  const title = q.get('t') || '';
+  const sub = q.get('d') || '';
+  const status = q.get('s') || '';
+
+  if (title) document.getElementById('title').textContent = title;
+  if (sub) document.getElementById('sub').textContent = sub;
+  document.getElementById('code').textContent = code;
+  document.getElementById('kUrl').textContent = url || '—';
+  document.getElementById('kError').textContent = status ? status + ' · ' + code : code;
+  document.getElementById('kTime').textContent = new Date().toLocaleString('zh-CN', { hour12: false });
+  document.getElementById('kEngine').textContent = (navigator.userAgent.match(/Chrome\/([\d.]+)/) || [, ''])[1] || '—';
+  document.getElementById('kOs').textContent = detectOs();
+
+  function detectOs() {
+    const ua = navigator.userAgent || '';
+    const x64 = /x64|Win64|amd64/i.test(ua);
+    let n = 'Windows';
+    if (/Windows NT 10\.0/.test(ua)) n = 'Windows 10 / 11';
+    else if (/Windows NT 6\.3/.test(ua)) n = 'Windows 8.1';
+    return n + (x64 ? ' · x64' : '');
+  }
+
+  function post(cmd, extra) {
+    const payload = Object.assign({ cmd: cmd }, extra || {});
+    try { window.chrome.webview.postMessage(payload); } catch (e) { /* 非 WebView2 环境忽略 */ }
+  }
+
+  document.getElementById('btnRetry').addEventListener('click', () => post('errorRetry'));
+  document.getElementById('btnTroubleshoot').addEventListener('click', () => post('errorTroubleshoot'));
+  document.getElementById('btnCopy').addEventListener('click', () => {
+    const text = [
+      '网址: ' + url,
+      '错误: ' + code,
+      '状态: ' + status,
+      '时间: ' + new Date().toISOString(),
+      '内核: ' + document.getElementById('kEngine').textContent,
+      '系统: ' + document.getElementById('kOs').textContent
+    ].join('\n');
+    post('errorCopy', { text: text });
+  });
+
+  // 网络恢复时提示一下，但不自动跳走（避免用户正在读错误详情被强制刷新）
+  window.addEventListener('online', () => {
+    document.getElementById('onlineHint').style.display = 'block';
+  });
+  // 彩蛋：断网时按空格/↑ 打开小恐龙（Chrome 的老传统）
+  window.addEventListener('keydown', (e) => {
+    if (e.key === ' ' || e.key === 'Spacebar' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      try {
+        window.chrome.webview.postMessage({
+          cmd: 'openUrlInNewTab',
+          url: 'https://minibrowser.local/games.html'
+        });
+      } catch (err) { /* 忽略 */ }
+    }
+  });
+
+  if (navigator.onLine === false) {
+    document.getElementById('sub').textContent = '你似乎没有连接到网络。请检查 Wi-Fi、网线或代理设置。';
+  }
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,13 @@
+﻿# 构建产物
+bin/
+obj/
+.vs/
+dist/
+# 运行数据（WebView2 用户目录、日志、会话）
+WebView2Data/
+*.log
+data.json
+session.json
+passwords.dat
+# 签名私钥（绝不入库）
+*.pfx
