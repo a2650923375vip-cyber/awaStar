@@ -727,8 +727,8 @@
 
   // 与浏览器通信：引擎选择存到 BrowserStore，跨新标签页保持一致
   var MB = (window.chrome && window.chrome.webview) ? window.chrome.webview : null;
-  /* 必须发 JSON 字符串：宿主的 WebMessageReceived 只在字符串分支里分发 cmd */
-  function post(obj) { try { MB && MB.postMessage(JSON.stringify(obj)); } catch (e) { } }
+  /* 直接发对象：和 bookmarks/history/settings 一致，宿主按 WebMessageAsJson 识别成 cmd */
+  function post(obj) { try { MB && MB.postMessage(obj); } catch (e) { } }
   /* 拖拽现场记录：真人操作与脚本注入走的路径不同，只能靠这里取证 */
   function dlog(m) {
     try {
@@ -967,6 +967,7 @@
   var wallpaperBox = document.getElementById("wallpaper");
   var wallshade = document.getElementById("wallshade");
   var skyLayers = ["stars", "haze"];
+  var appliedWallpaper = null;
 
   function setSkyVisible(visible) {
     var nodes = document.querySelectorAll(".sky, .milkyway, #stars, .haze");
@@ -977,6 +978,10 @@
 
   function applyWallpaper(rel) {
     rel = (rel || "").trim();
+    // 同一个壁纸反复推送（比如切换布局时宿主重发设置）不要重建节点，
+    // 否则动态壁纸会被重置回第一帧并闪一下。
+    if (rel === appliedWallpaper) return;
+    appliedWallpaper = rel;
     // 先清空上一次的壁纸
     wallpaperBox.innerHTML = "";
     wallpaperBox.style.backgroundImage = "";
@@ -999,6 +1004,7 @@
       v.setAttribute("muted", "");
       v.addEventListener("error", function () {
         // 视频放不出来就退回星空，别留一块黑
+        appliedWallpaper = null;
         wallpaperBox.innerHTML = "";
         wallpaperBox.style.display = "none";
         wallshade.style.display = "none";
@@ -1305,7 +1311,6 @@
     // 记住用户意图：在宿主把这个值存下来回推之前，别让旧的推送把布局拽回去
     layoutIntent = next;
     applyLayout(next);
-    renderWidgets();
     post({ cmd: "set", key: "newTabLayout", value: next });
   });
 

@@ -105,6 +105,12 @@ internal sealed class BrowserSettings
     /// <summary>音乐灵动岛（实验功能）：QQ音乐网页版这类站点只显示"正在播放音频"，暂停检测不可用。</summary>
     public bool LabMusicIsland { get; set; }
 
+    /// <summary>AI 助手侧边栏（实验功能）：总开关打开后才在「更多」菜单出现入口。</summary>
+    public bool LabAiPanel { get; set; } = true;
+
+    /// <summary>AI 侧边栏上次选择的服务 id（doubao / kimi / deepseek / gpt），空 = 显示选择页。</summary>
+    public string AiPanelProvider { get; set; } = "";
+
     /// <summary>
     /// 更新源地址：GitHub releases API 或一个静态 JSON（见 MainWindow.Update.cs 的解析分支）。
     /// 默认指向本项目的 Release；只在用户手动点「检查更新」时才请求，没有任何自动轮询。
@@ -625,6 +631,14 @@ internal static class BrowserStore
 
         case "labMusicIsland":
             s.LabMusicIsland = IsTrue(value);
+            break;
+
+        case "labAiPanel":
+            s.LabAiPanel = IsTrue(value);
+            break;
+
+        case "aiPanelProvider":
+            s.AiPanelProvider = (value ?? "").Trim();
             break;
 
             case "islandPosition":

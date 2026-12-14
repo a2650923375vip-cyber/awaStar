@@ -77,7 +77,7 @@ public sealed partial class MainWindow
             if (MenuBtn.Flyout is MenuFlyout menu)
             {
                 var items = menu.Items.OfType<MenuFlyoutItem>().ToList();
-                var keys = new[] { "newPrivateTab", "history", "bookmarks", "find", "devtools", "devtoolsWindow", "settings" };
+                var keys = new[] { "newPrivateTab", "history", "bookmarks", "find", "aiPanel", "devtools", "devtoolsWindow", "settings" };
                 for (var i = 0; i < items.Count && i < keys.Length; i++)
                     items[i].Text = Localization.T(keys[i]);
             }

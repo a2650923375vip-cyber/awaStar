@@ -1,13 +1,26 @@
-﻿# 构建产物
-bin/
-obj/
-.vs/
+# ---- .NET 构建产物 ----
+[Bb]in/
+[Oo]bj/
 dist/
-# 运行数据（WebView2 用户目录、日志、会话）
+*.user
+*.suo
+.vs/
+*.pdb
+
+# ---- 发布物（安装包走 GitHub Release 附件，不进仓库） ----
+*.exe
+*.msi
+*.msix
+*.appx
+
+# ---- 运行时数据（永远不进仓库） ----
 WebView2Data/
-*.log
 data.json
 session.json
-passwords.dat
-# 签名私钥（绝不入库）
-*.pfx
+downloads.json
+extensions.log
+downloads.log
+
+# ---- 大体积素材（42 MB 视频壁纸，需要的话放 Release 附件） ----
+MiniBrowser/Assets/Wallpapers/动态/*
+MiniBrowser/Assets/Wallpapers/导入/*

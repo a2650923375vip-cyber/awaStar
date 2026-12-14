@@ -2,7 +2,7 @@
 ; 由 DSH 会话生成：中文向导、可改安装目录、可选桌面/开始菜单快捷方式、开机启动
 
 #define AppName "awaStar"
-#define AppVersion "0.0.2.1"
+#define AppVersion "0.0.3-Alpha"
 #define AppPublisher "awaRRtf"
 #define AppExe "awaStar.exe"
 #define AppSrc "..\dist\app"
@@ -11,7 +11,7 @@
 AppId={{7C1F2B54-9E4A-4B7E-9A21-6F3C8D5E1A02}
 AppName={#AppName}
 AppVersion={#AppVersion}
-AppVerName={#AppName} {#AppVersion} Alpha
+AppVerName={#AppName} {#AppVersion}
 AppPublisher={#AppPublisher}
 AppPublisherURL=https://github.com/
 DefaultDirName={autopf}\{#AppName}

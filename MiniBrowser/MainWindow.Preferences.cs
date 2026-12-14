@@ -187,6 +187,9 @@ public sealed partial class MainWindow
             settings.IsStatusBarEnabled = s.StatusBar;
             settings.AreBrowserAcceleratorKeysEnabled = s.KernelAccelerators;
             settings.IsSwipeNavigationEnabled = s.SwipeNavigation;
+            // 关闭 WebView2 自带的 F12 / Ctrl+Shift+I 开发者工具窗口：
+            // 统一由注入快捷键桥转给内置侧栏，避免内核抢键另开原生 DevTools。
+            settings.AreDevToolsEnabled = false;
         }
         catch
         {

@@ -27,6 +27,7 @@ public sealed partial class MainWindow : Window
         IntPtr hWnd, IntPtr hWndInsertAfter, int x, int y, int cx, int cy, uint uFlags);
 
     private static readonly IntPtr HwndNotTopmost = new(-2);
+    private static readonly IntPtr HwndTopmost = new(-1);
     private const uint SwpNoSize = 0x0001;
     private const uint SwpNoMove = 0x0002;
     private const uint SwpNoActivate = 0x0010;
@@ -46,6 +47,23 @@ public sealed partial class MainWindow : Window
         catch
         {
             // 拿不到 HWND 就算了，最多是恢复上一次的层级状态
+        }
+    }
+
+    /// <summary>标题栏上的置顶按钮：在总在最前 / 普通层级之间切换。</summary>
+    private void Topmost_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            var hwnd = WinRT.Interop.WindowNative.GetWindowHandle(this);
+            var on = TopmostBtn.IsChecked == true;
+            SetWindowPos(hwnd, on ? HwndTopmost : HwndNotTopmost, 0, 0, 0, 0,
+                SwpNoMove | SwpNoSize | SwpNoActivate);
+            ToolTipService.SetToolTip(TopmostBtn, on ? "取消置顶" : "窗口置顶");
+        }
+        catch
+        {
+            // 拿不到 HWND 时保持原状态，不影响其它功能
         }
     }
 
@@ -1259,6 +1277,14 @@ public sealed partial class MainWindow : Window
             }
             catch
             {
+                return;
+            }
+
+            // 有的内置页用 postMessage(JSON.stringify({...})) 发字符串形式的命令，
+            // 这里也识别成 JSON 命令；普通字符串（快捷键）仍旧走 DispatchShortcut。
+            if (!string.IsNullOrEmpty(message) && message.TrimStart().StartsWith("{"))
+            {
+                HandlePageCommand(tab, core, message);
                 return;
             }
 

@@ -811,15 +811,10 @@ public sealed partial class MainWindow
             var wait = IslandMinVisibleMs - (int)visibleFor;
             Log($"[岛] HideIsland 延后 {wait}ms（最短可见时间保护）");
 
-            _islandHideTimer ??= DispatcherQueue.CreateTimer();
-            _islandHideTimer.Stop();
+            EnsureIslandHideTimer();
+            _islandHideRespectExpanded = false;
+            _islandHideTimer!.Stop();
             _islandHideTimer.Interval = TimeSpan.FromMilliseconds(wait);
-            _islandHideTimer.IsRepeating = false;
-            _islandHideTimer.Tick += (_, _) =>
-            {
-                _islandHideTimer!.Stop();
-                HideIsland();
-            };
             _islandHideTimer.Start();
             return;
         }
@@ -852,20 +847,39 @@ public sealed partial class MainWindow
             seconds = Math.Clamp(BrowserStore.Settings.IslandAutoHideSeconds, 1, 30);
         }
 
-        _islandHideTimer ??= DispatcherQueue.CreateTimer();
-        _islandHideTimer.Stop();
+        EnsureIslandHideTimer();
+        _islandHideRespectExpanded = true;
+        _islandHideTimer!.Stop();
         _islandHideTimer.Interval = TimeSpan.FromSeconds(seconds);
+        _islandHideTimer.Start();
+    }
+
+    /// <summary>
+    /// 自动收起定时器只绑定一次 Tick。以前每次 Schedule/HideIsland 都 += 一个新处理器，
+    /// 多次后一个计时器会同时跑好几个回调，把刚弹出的提示连带关掉。
+    /// </summary>
+    private void EnsureIslandHideTimer()
+    {
+        if (_islandHideTimer is not null)
+        {
+            return;
+        }
+
+        _islandHideTimer = DispatcherQueue.CreateTimer();
         _islandHideTimer.IsRepeating = false;
         _islandHideTimer.Tick += (_, _) =>
         {
-            _islandHideTimer!.Stop();
-            if (!_islandExpanded)
+            _islandHideTimer?.Stop();
+            if (_islandHideRespectExpanded && _islandExpanded)
             {
-                HideIsland();
+                return;
             }
+
+            HideIsland();
         };
-        _islandHideTimer.Start();
     }
+
+    private bool _islandHideRespectExpanded;
 
     private void IslandFlashDone(string text)
     {
@@ -1244,7 +1258,6 @@ public sealed partial class MainWindow
     {
         if (!MusicIslandEnabled)
         {
-            HideIsland();
             return;
         }
 

@@ -8,9 +8,9 @@
     <AssemblyName>awaStar</AssemblyName>
     <Product>awaStar</Product>
     <AssemblyTitle>awaStar</AssemblyTitle>
-    <Version>0.0.2</Version>
-    <InformationalVersion>0.0.2.1-Alpha</InformationalVersion>
-    <FileVersion>0.0.2.0</FileVersion>
+    <Version>0.0.3</Version>
+    <InformationalVersion>0.0.3-Alpha</InformationalVersion>
+    <FileVersion>0.0.3.0</FileVersion>
     <ApplicationIcon>Assets\awaStar.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <Nullable>enable</Nullable>

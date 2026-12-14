@@ -45,6 +45,12 @@ public sealed partial class MainWindow
             return;
         }
 
+        // 下载确认占着岛时，音乐别抢
+        if (_riskyDownloadTcs is not null)
+        {
+            return;
+        }
+
         var owner = IslandMusicOwner;
         if (owner is null || !_musicPlaying)
         {
@@ -219,7 +225,6 @@ public sealed partial class MainWindow
     {
         if (!MusicIslandEnabled)
         {
-            HideIsland();
             return;
         }
 

@@ -70,6 +70,11 @@ public sealed partial class MainWindow
 
     private bool _suppressSuggest;
 
+    private Microsoft.UI.Dispatching.DispatcherQueueTimer? _localSuggestTimer;
+    private string _pendingLocalText = "";
+    private bool _imeComposing;
+    private bool _imeHooked;
+
     // ───────────────────────── 地址栏小工具 ─────────────────────────
 
     /// <summary>选中地址栏里的全部文字（AutoSuggestBox 内部 TextBox 不在公开 API 上，走视觉树找）。</summary>
@@ -107,6 +112,8 @@ public sealed partial class MainWindow
 
         // 地址栏补全的初始化（事件本身在 XAML 里挂）
         AddressBar.TextMemberPath = nameof(SuggestionItem.InsertText);
+        AddressBar.Loaded += (_, _) => EnsureImeHook();
+        EnsureImeHook();
 
         HideFindBar();
     }
@@ -122,6 +129,9 @@ public sealed partial class MainWindow
 
         // 主题可能刚被改过，标题栏按钮配色跟着重算一次
         ApplyTitleBarTheme();
+
+        // 测试功能：AI 助手入口是否出现（总开关 + 子开关）
+        UpdateAiPanelGate();
     }
 
     private static string SearchUrlFor(string text, string engineId)
@@ -140,20 +150,107 @@ public sealed partial class MainWindow
         // 只有用户输入才弹候选；程序回填地址时不弹
         if (args.Reason != AutoSuggestionBoxTextChangeReason.UserInput)
         {
-            sender.IsSuggestionListOpen = false;
+            if (sender.IsSuggestionListOpen)
+                sender.IsSuggestionListOpen = false;
+            _localSuggestTimer?.Stop();
             return;
         }
 
-        var text = sender.Text ?? "";
-        var items = BuildLocalSuggestions(text);
+        EnsureImeHook();
 
-        sender.ItemsSource = items;
-        sender.IsSuggestionListOpen = items.Count > 0;
+        _pendingLocalText = sender.Text ?? "";
+
+        // 输入法还在组合（拼音没上屏）时不要动下拉：
+        // 每敲一个字母都重设 ItemsSource 会把下拉关掉再打开，
+        // 看起来就是"闪"，而且会打断输入法组合，字打不进去。
+        if (_imeComposing)
+            return;
+
+        QueueLocalSuggest();
+    }
+
+    /// <summary>挂上输入法组合事件（AutoSuggestBox 内部 TextBox 不在公开 API 上）。</summary>
+    private void EnsureImeHook()
+    {
+        if (_imeHooked) return;
+
+        var tb = FindChild<TextBox>(AddressBar);
+        if (tb is null) return;
+
+        _imeHooked = true;
+        tb.TextCompositionStarted += (_, _) =>
+        {
+            _imeComposing = true;
+            _localSuggestTimer?.Stop();
+            _suggestTimer?.Stop();
+            _suggestCts?.Cancel();
+        };
+        tb.TextCompositionEnded += (_, _) =>
+        {
+            _imeComposing = false;
+            _pendingLocalText = AddressBar.Text ?? "";
+            QueueLocalSuggest();
+        };
+    }
+
+    /// <summary>本地候选：120ms 防抖，避免每敲一个字就重建下拉。</summary>
+    private void QueueLocalSuggest()
+    {
+        if (_localSuggestTimer is null)
+        {
+            var queue = Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread();
+            if (queue is null) return;
+
+            _localSuggestTimer = queue.CreateTimer();
+            _localSuggestTimer.Interval = TimeSpan.FromMilliseconds(120);
+            _localSuggestTimer.IsRepeating = false;
+            _localSuggestTimer.Tick += (_, _) => ApplyLocalSuggest();
+        }
+
+        _localSuggestTimer.Stop();
+        _localSuggestTimer.Start();
+    }
+
+    private void ApplyLocalSuggest()
+    {
+        if (_suppressSuggest) return;
+
+        var text = AddressBar.Text ?? "";
+        if (!string.Equals(text, _pendingLocalText, StringComparison.Ordinal))
+            return;
+
+        var items = BuildLocalSuggestions(text);
+        ReplaceSuggestItems(items);
 
         if (BrowserStore.Settings.OnlineSuggest && LooksLikeQuery(text))
             QueueOnlineSuggest(text);
         else
             _suggestCts?.Cancel();
+    }
+
+    /// <summary>换候选项。内容没变就不碰 ItemsSource，且只在开合状态真的变化时才改 IsSuggestionListOpen。</summary>
+    private void ReplaceSuggestItems(List<SuggestionItem> items)
+    {
+        if (AddressBar.ItemsSource is List<SuggestionItem> old)
+        {
+            var same = old.Count == items.Count;
+            for (var i = 0; same && i < items.Count; i++)
+                same = string.Equals(old[i].InsertText, items[i].InsertText, StringComparison.Ordinal)
+                       && string.Equals(old[i].Title, items[i].Title, StringComparison.Ordinal);
+
+            if (same)
+            {
+                if (items.Count > 0 && !AddressBar.IsSuggestionListOpen)
+                    AddressBar.IsSuggestionListOpen = true;
+                return;
+            }
+        }
+
+        AddressBar.ItemsSource = items;
+
+        var want = items.Count > 0;
+        if (want != AddressBar.IsSuggestionListOpen)
+            AddressBar.IsSuggestionListOpen = want;
     }
 
     /// <summary>本地候选：搜索/直达 + 书签 + 历史。全部同步生成，零延迟。</summary>
@@ -310,8 +407,13 @@ public sealed partial class MainWindow
             });
         }
 
-        AddressBar.ItemsSource = items;
-        AddressBar.IsSuggestionListOpen = true;
+        // 用户正在输入时别把下拉重新弹开：只在下拉已经打开的情况下换内容
+        if (!AddressBar.IsSuggestionListOpen)
+            return;
+        if (_imeComposing)
+            return;
+
+        ReplaceSuggestItems(items);
     }
 
     private void AddressBar_SuggestionChosen(AutoSuggestBox sender, AutoSuggestBoxSuggestionChosenEventArgs args)
@@ -447,9 +549,11 @@ public sealed partial class MainWindow
                 return;
             }
 
-            await DevToolsView.EnsureCoreWebView2Async();
-            DevToolsView.Source = new Uri(url);
+            var env = await SharedEnvironmentAsync();
             ShowDevToolsPanel();
+            DevToolsPanel.UpdateLayout();
+            await DevToolsView.EnsureCoreWebView2Async(env);
+            DevToolsView.Source = new Uri(url);
             _ = SwitchDevToolsToElementsAsync();
         }
         catch
@@ -562,7 +666,7 @@ public sealed partial class MainWindow
             }
             catch
             {
-                return;
+                continue;
             }
         }
     }
@@ -1237,6 +1341,8 @@ public sealed partial class MainWindow
                     // 测试功能专区：默认都关，只有总开关打开后子项才可用
                     labEnabled = settings.LabEnabled,
                     labMusicIsland = settings.LabMusicIsland,
+                    labAiPanel = settings.LabAiPanel,
+                    aiPanelProvider = settings.AiPanelProvider,
 
                     // 检查更新：更新源地址（用户没填就用默认的 Release 地址）
                     // 更新源固定，不给页面改：主源 GitHub，备用自己的服务器

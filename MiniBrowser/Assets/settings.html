@@ -834,6 +834,10 @@
           <div class="grow"><div class="name">音乐灵动岛</div><div class="desc">播放音乐的标签页顶部浮出歌名与频谱。已知问题：QQ音乐网页版只能显示「正在播放音频」，暂停检测不可用</div></div>
           <label class="switch"><input type="checkbox" id="labMusicIsland"><span></span></label>
         </div>
+        <div class="row">
+          <div class="grow"><div class="name">AI 助手</div><div class="desc">在左上角「更多」菜单出现 AI 助手入口，打开右侧边栏后可选择豆包 / Kimi / DeepSeek / ChatGPT 网页版自行登录，登录状态保存在浏览器配置里</div></div>
+          <label class="switch"><input type="checkbox" id="labAiPanel"><span></span></label>
+        </div>
       </section>
     </div>
 
@@ -1096,6 +1100,7 @@ function fill(settings, engines) {
         setToggle('showIsland', settings.showIsland !== false);
         setToggle('labEnabled', settings.labEnabled === true);
         setToggle('labMusicIsland', settings.labMusicIsland === true);
+        setToggle('labAiPanel', settings.labAiPanel !== false);
 
         // 检查更新：回填更新源与当前版本
         var updHost = document.getElementById('updateFeedDesc');
@@ -1423,7 +1428,8 @@ async function detectClientOs() {
 // ── 开关绑定 ──
 ['onlineSuggest', 'passwordAutosave', 'passwordAutofill', 'generalAutofill', 'doNotTrack',
 'saveHistory', 'restoreLastSession', 'saveTabGroups', 'dragToGroup', 'statusBar', 'kernelAccelerators', 'swipeNavigation',
- 'hardwareAcceleration', 'sleepTabs', 'showIsland', 'labMusicIsland',
+  'hardwareAcceleration', 'sleepTabs', 'showIsland', 'labMusicIsland',
+  'labAiPanel',
  'energySaver', 'gameBoost', 'preloadPages', 'perfDetector'].forEach(id => bindToggle(id, id));
 
 // ── 性能优化：下拉与白名单 ──

@@ -184,6 +184,12 @@ public sealed partial class MainWindow
             return;   // 优先让下载/外链提示
         }
 
+        // 下载确认（等用户点「仍然下载 / 取消」）期间，音乐心跳一律让位，别把确认框顶掉
+        if (_riskyDownloadTcs is not null)
+        {
+            return;
+        }
+
         // 已经在显示网络流音乐了：只做心跳检查（时间有没有在走）
         if (_musicNetTab is not null)
         {
@@ -449,7 +455,6 @@ public sealed partial class MainWindow
     {
         if (!MusicIslandEnabled)
         {
-            HideIsland();
             return;
         }
 

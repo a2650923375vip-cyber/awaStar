@@ -105,6 +105,16 @@ public sealed partial class MainWindow
 
             // 记住"这个 URL 在下载"，错误页那边据此判断 ABORTED 是下载引起的
             NoteRecentDownload(op?.Uri);
+            // 同一标签：下载引起的导航中断（ABORTED/RESET）在几秒内都不该弹错误页。
+            // GitHub Release 的附件是 302 到 release-assets.githubusercontent.com，
+            // 失败时 tab.Address 还是旧页面地址，单靠 URL 比对会漏，这里直接按下载事件打时间窗。
+            // sender 是 WinRT 事件给的 CoreWebView2 包装，和 tab.Core 的包装引用不一定 ReferenceEquals
+            // （日志里实测 dlTab=False），所以对所有标签打时间窗；8 秒足够覆盖这次导航中断。
+            var dlUntil = DateTime.UtcNow.AddSeconds(8);
+            foreach (var tt in _tabs)
+            {
+                tt.SuppressNetworkErrorUntil = dlUntil;
+            }
             Log($"  DownloadOperation: {(op is null ? "null" : "ok")} uri={op?.Uri}");
 
             var suggested = string.IsNullOrWhiteSpace(e.ResultFilePath)

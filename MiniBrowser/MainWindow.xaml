@@ -25,9 +25,16 @@
                    Width="18" Height="18"
                    Margin="14,0,8,0" VerticalAlignment="Center" />
 
-            <TextBlock Grid.Column="1" Text="awaStar"
-                       VerticalAlignment="Center" FontSize="12"
-                       Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Spacing="10">
+                <TextBlock Text="awaStar"
+                           VerticalAlignment="Center" FontSize="12"
+                           Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                <ToggleButton x:Name="TopmostBtn" Click="Topmost_Click"
+                              Padding="6,2" VerticalAlignment="Center"
+                              ToolTipService.ToolTip="窗口置顶">
+                    <FontIcon Glyph="&#xE718;" FontSize="12" />
+                </ToggleButton>
+            </StackPanel>
         </Grid>
 
         <Grid x:Name="RootGrid" Grid.Row="1"
@@ -228,6 +235,11 @@
                                     <FontIcon Glyph="&#xE721;" />
                                 </MenuFlyoutItem.Icon>
                             </MenuFlyoutItem>
+                            <MenuFlyoutItem x:Name="AiMenuItem" Text="AI 助手" Click="AiMenu_Click" Visibility="Collapsed">
+                                <MenuFlyoutItem.Icon>
+                                    <FontIcon Glyph="&#xE8F2;" />
+                                </MenuFlyoutItem.Icon>
+                            </MenuFlyoutItem>
                             <MenuFlyoutItem Text="开发者工具" Click="OpenDevTools_Click">
                                 <MenuFlyoutItem.Icon>
                                     <FontIcon Glyph="&#xE756;" />
@@ -426,6 +438,7 @@
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition x:Name="DevToolsSplitterCol" Width="0" />
                 <ColumnDefinition x:Name="DevToolsPanelCol" Width="0" />
+                <ColumnDefinition x:Name="AiPanelCol" Width="0" />
             </Grid.ColumnDefinitions>
 
             <Grid x:Name="WebHost" Grid.Column="0" />
@@ -658,6 +671,72 @@
 
                 <WebView2 x:Name="DevToolsView" Grid.Row="1"
                           NavigationCompleted="DevToolsView_NavigationCompleted" />
+            </Grid>
+
+            <!-- AI 助手（实验功能）：点「更多 → AI 助手」打开，右侧抽屉 -->
+            <Grid x:Name="AiPanel" Grid.Column="3" Visibility="Collapsed"
+                  Background="{ThemeResource LayerFillColorDefaultBrush}">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                </Grid.RowDefinitions>
+
+                <Grid Padding="10,5" ColumnSpacing="8"
+                      Background="{ThemeResource SolidBackgroundFillColorTertiaryBrush}">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <FontIcon Glyph="&#xE8F2;" FontSize="12" VerticalAlignment="Center" />
+                    <TextBlock Grid.Column="1" Text="AI 助手" FontSize="12.5"
+                               VerticalAlignment="Center" Opacity="0.85" />
+                    <Button Grid.Column="2" x:Name="AiSwitchButton" Click="AiSwitch_Click"
+                            Padding="8,4" FontSize="12" Content="切换 AI" Visibility="Collapsed" />
+                    <Button Grid.Column="3" Click="AiPanelClose_Click" Padding="6"
+                            ToolTipService.ToolTip="关闭">
+                        <FontIcon Glyph="&#xE711;" FontSize="11" />
+                    </Button>
+                </Grid>
+
+                <Grid Grid.Row="1">
+                    <StackPanel x:Name="AiChooser" Padding="18" Spacing="10">
+                        <TextBlock Text="选择 AI 服务" FontSize="16" FontWeight="SemiBold" />
+                        <TextBlock Text="在下面选一个网页版 AI，登录后即可使用。登录状态会保存在浏览器配置里，下次打开仍然有效。"
+                                   TextWrapping="Wrap" FontSize="12" Margin="0,0,0,4" />
+                        <Button Click="AiProvider_Click" Tag="doubao" HorizontalAlignment="Stretch"
+                                Padding="12,10" HorizontalContentAlignment="Left">
+                            <StackPanel>
+                                <TextBlock Text="豆包" FontWeight="SemiBold" />
+                                <TextBlock Text="doubao.com" FontSize="11" Opacity="0.65" />
+                            </StackPanel>
+                        </Button>
+                        <Button Click="AiProvider_Click" Tag="kimi" HorizontalAlignment="Stretch"
+                                Padding="12,10" HorizontalContentAlignment="Left">
+                            <StackPanel>
+                                <TextBlock Text="Kimi" FontWeight="SemiBold" />
+                                <TextBlock Text="kimi.com" FontSize="11" Opacity="0.65" />
+                            </StackPanel>
+                        </Button>
+                        <Button Click="AiProvider_Click" Tag="deepseek" HorizontalAlignment="Stretch"
+                                Padding="12,10" HorizontalContentAlignment="Left">
+                            <StackPanel>
+                                <TextBlock Text="DeepSeek" FontWeight="SemiBold" />
+                                <TextBlock Text="chat.deepseek.com" FontSize="11" Opacity="0.65" />
+                            </StackPanel>
+                        </Button>
+                        <Button Click="AiProvider_Click" Tag="gpt" HorizontalAlignment="Stretch"
+                                Padding="12,10" HorizontalContentAlignment="Left">
+                            <StackPanel>
+                                <TextBlock Text="ChatGPT" FontWeight="SemiBold" />
+                                <TextBlock Text="chatgpt.com" FontSize="11" Opacity="0.65" />
+                            </StackPanel>
+                        </Button>
+                    </StackPanel>
+
+                    <WebView2 x:Name="AiView" Visibility="Collapsed" />
+                </Grid>
             </Grid>
         </Grid>
 

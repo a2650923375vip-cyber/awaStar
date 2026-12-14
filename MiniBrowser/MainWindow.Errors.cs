@@ -231,6 +231,14 @@ public sealed partial class MainWindow
                 Log($"[neterror] 该地址正在下载，跳过错误页: {failedUrl}");
                 return;
             }
+
+            // 下载事件已经打点（OnDownloadStarting 记的 8 秒时间窗）：
+            // 这次 ABORTED 就是下载引起的，不是网络错误。
+            if (tab.SuppressNetworkErrorUntil != default && DateTime.UtcNow < tab.SuppressNetworkErrorUntil)
+            {
+                Log($"[neterror] 下载引起的导航中断，跳过错误页: {failedUrl}");
+                return;
+            }
         }
 
         // 同一个地址已经在处理中：一次失败可能触发多个 frame 的完成事件，别渲染两遍
