@@ -73,6 +73,12 @@ internal sealed class BrowserTab
     /// <summary>本标签是否静音（对应 CoreWebView2.IsMuted）。</summary>
     public bool Muted { get; set; }
 
+    /// <summary>当前标签的缩放百分比（100 = 原始大小）。</summary>
+    public int ZoomPercent { get; set; } = 100;
+
+    /// <summary>原生 ZoomFactor 不可用时，用 CSS zoom 兜底；导航后需要重新套用。</summary>
+    public bool ZoomUsesFallback { get; set; }
+
     /// <summary>下一次导航失败不要弹错误页（比如我们主动取消了外部协议跳转）。</summary>
     public bool SuppressNavError { get; set; }
 

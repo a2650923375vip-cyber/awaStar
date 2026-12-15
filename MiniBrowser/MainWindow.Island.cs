@@ -28,7 +28,7 @@ namespace MiniBrowser;
 /// </summary>
 public sealed partial class MainWindow
 {
-    private enum IslandKind { None, Download, Muted, External, Info, Music }
+    private enum IslandKind { None, Download, Muted, External, Info, Music, Zoom }
 
     // ── 音乐岛状态 ───────────────────────────────────────────────
     private BrowserTab? _musicTab;             // 正在放音乐的那个标签
@@ -726,9 +726,17 @@ public sealed partial class MainWindow
             expanded = true;
         }
 
+        // 缩放提示的 - / + / 重置按钮必须一直可点
+        if (_islandKind == IslandKind.Zoom)
+        {
+            expanded = true;
+        }
+
         _islandExpanded = expanded;
         _islandHover = expanded;
-        IslandSub.Visibility = expanded ? Visibility.Visible : Visibility.Collapsed;
+        IslandSub.Visibility = expanded && !string.IsNullOrWhiteSpace(IslandSub.Text)
+            ? Visibility.Visible
+            : Visibility.Collapsed;
         IslandActions.Visibility = expanded && IslandActions.Children.Count > 0
             ? Visibility.Visible
             : Visibility.Collapsed;
@@ -821,6 +829,11 @@ public sealed partial class MainWindow
 
         _islandDownloadActive = false;
         _islandStickyExternal = false;
+        if (_islandKind == IslandKind.Zoom)
+        {
+            _islandExpanded = false;
+            _islandHover = false;
+        }
         IslandAllowAlways.Visibility = Visibility.Collapsed;
         StopSpecLoop();          // 岛收起时停掉频谱定时器（音乐是否还在放由 _musicPlaying 记着）
         if (IslandHost is null || IslandHost.Visibility != Visibility.Visible)
@@ -892,6 +905,41 @@ public sealed partial class MainWindow
         IslandActions.Visibility = Visibility.Collapsed;
         ShowIsland();
         ScheduleIslandHide(2.5);
+    }
+
+    /// <summary>每次启动（进程）只弹一次的问候，按时段显示。</summary>
+    private void IslandShowStartupGreeting()
+    {
+        if (!IslandEnabled)
+        {
+            return;
+        }
+
+        var hour = DateTime.Now.Hour;
+        var part = hour >= 5 && hour < 12 ? "早上好"
+            : hour >= 12 && hour < 18 ? "下午好"
+            : "晚上好";
+        var greeting = part + "，欢迎使用awaStar浏览器！";
+
+        _islandKind = IslandKind.Info;
+        _islandExpanded = false;
+        _islandHover = false;
+        _islandStickyExternal = false;
+        _islandDownloadActive = false;
+        StopSpecLoop();
+        IslandRingHost.Visibility = Visibility.Collapsed;
+        IslandIcon.Visibility = Visibility.Visible;
+        IslandIcon.Glyph = "\uE706";
+        IslandPct.Text = string.Empty;
+        IslandActions.Children.Clear();
+        IslandActions.Visibility = Visibility.Collapsed;
+        IslandAllowAlways.Visibility = Visibility.Collapsed;
+        IslandMusicCtl.Visibility = Visibility.Collapsed;
+        IslandSub.Visibility = Visibility.Collapsed;
+        SetIslandText(greeting, "", false);
+        ShowIsland();
+        ScheduleIslandHide(6);
+        Log("[岛] 启动问候: " + greeting);
     }
 
     // ── 动画：近似 iOS 灵动岛的"弹性形变" ───────────────────────
@@ -1245,7 +1293,7 @@ public sealed partial class MainWindow
 
         // 下载 / 外部协议比"一直在放的音乐"更急，先让位；
         // 它们收起来之后，探针下一拍（120ms）会再把音乐顶回来。
-        if (_islandKind is IslandKind.Download or IslandKind.External)
+        if (_islandKind is IslandKind.Download or IslandKind.External or IslandKind.Zoom)
         {
             return;
         }

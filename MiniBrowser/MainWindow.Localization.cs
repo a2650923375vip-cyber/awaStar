@@ -77,10 +77,17 @@ public sealed partial class MainWindow
             if (MenuBtn.Flyout is MenuFlyout menu)
             {
                 var items = menu.Items.OfType<MenuFlyoutItem>().ToList();
-                var keys = new[] { "newPrivateTab", "history", "bookmarks", "find", "aiPanel", "devtools", "devtoolsWindow", "settings" };
+                var keys = new[] { "newPrivateTab", "openFile", "history", "bookmarks", "find", "aiPanel", "devtools", "devtoolsWindow", "settings" };
                 for (var i = 0; i < items.Count && i < keys.Length; i++)
                     items[i].Text = Localization.T(keys[i]);
             }
+            MoreToolsMenuItem.Text = Localization.T("moreTools");
+            TaskManagerMenuItem.Text = Localization.T("taskManager");
+            ZoomInMenuItem.Text = Localization.T("zoomIn");
+            ZoomOutMenuItem.Text = Localization.T("zoomOut");
+            ZoomResetMenuItem.Text = Localization.T("zoomReset");
+            UpdateZoomMenuText();
+            ApplyTaskManagerLanguage();
 
             ExtEmptyHint.Text = Localization.T("extEmpty");
             ExtManageBtn.Content = Localization.T("extManage");

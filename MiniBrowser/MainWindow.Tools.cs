@@ -135,6 +135,7 @@ public sealed partial class MainWindow
         RootGrid.Children.Add(_captureToast);
 
         BuildBookmarksPanel();
+        BuildTaskManagerUi();
     }
 
     private Border? _captureToast;
@@ -148,6 +149,7 @@ public sealed partial class MainWindow
     {
         if (_tabSearchLayer is null) return;
 
+        HideTaskManager();
         HideBookmarksPanel();   // 两个浮层互斥，否则会上下叠着
         _tabSearchBox!.Text = "";
         FillTabSearch("");
@@ -526,6 +528,7 @@ public sealed partial class MainWindow
     private void ShowBookmarksPanel()
     {
         if (_bmPanel is null) return;
+        HideTaskManager();
         HideTabSearch();   // 两个浮层互斥，否则会上下叠着
         FillBookmarksPanel(_bmSearch?.Text ?? "");
         _bmPanel.Visibility = Visibility.Visible;

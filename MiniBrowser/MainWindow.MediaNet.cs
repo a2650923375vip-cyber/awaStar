@@ -179,7 +179,7 @@ public sealed partial class MainWindow
             _netAudioAt.Clear();
         }
 
-        if (_islandKind is IslandKind.Download or IslandKind.External)
+        if (_islandKind is IslandKind.Download or IslandKind.External or IslandKind.Zoom)
         {
             return;   // 优先让下载/外链提示
         }
@@ -373,7 +373,7 @@ public sealed partial class MainWindow
                 _netClock = text;
 
                 // 时间又在走了：如果岛还停在"已暂停"，切回播放态
-                if (_islandPausedState && ReferenceEquals(_musicNetTab, tab))
+                if (_islandPausedState && ReferenceEquals(_musicNetTab, tab) && _islandKind != IslandKind.Zoom)
                 {
                     _islandPausedState = false;
                     IslandShowMusic();
@@ -381,7 +381,7 @@ public sealed partial class MainWindow
 
                 // 时间又走了：说明用户重新点了播放（之前可能是被暂停收掉的）
                 if (ReferenceEquals(_musicNetTab, tab) && _islandKind != IslandKind.Music
-                    && _islandKind is not (IslandKind.Download or IslandKind.External))
+                    && _islandKind is not (IslandKind.Download or IslandKind.External or IslandKind.Zoom))
                 {
                     _netSuppressUntil = default;
                     IslandShowNetAudio(_netTitle);

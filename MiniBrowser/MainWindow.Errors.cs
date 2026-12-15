@@ -362,6 +362,8 @@ public sealed partial class MainWindow
     {
         try
         {
+            if (Uri.TryCreate(url, UriKind.Absolute, out var parsed) && parsed.IsFile)
+                return false;
             var ext = Path.GetExtension(new Uri(url).AbsolutePath).ToLowerInvariant();
             return ext is ".exe" or ".msi" or ".msix" or ".appx" or ".zip" or ".7z" or ".rar"
                 or ".apk" or ".dmg" or ".iso" or ".tar" or ".gz"

@@ -583,7 +583,7 @@
   body.grid-editing #editBtn { background: rgba(126,176,255,.32); color: #fff; }
 </style>
 </head>
-<body>
+<body data-layout="simple">
 <!-- 壁纸层：设置里选了本地图片/视频时铺在这里，默认隐藏（保留星空） -->
 <div id="wallpaper" aria-hidden="true"></div>
 <div class="wallshade" id="wallshade"></div>
@@ -1119,6 +1119,7 @@
 
     var settled = document.body.dataset.layout === "widgets" ? "widgets" : "simple";
     if (settled === next) {
+      document.body.dataset.layout = next;
       if (wmRenderQueued) { wmRenderQueued = false; renderWidgets(); }
       return;
     }

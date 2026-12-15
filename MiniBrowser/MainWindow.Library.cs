@@ -498,6 +498,33 @@ public sealed partial class MainWindow
 
     private void OpenHistory_Click(object sender, RoutedEventArgs e) => OpenInternalPage(HistoryPage, "历史记录");
 
+    private async void OpenFile_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            var picker = new Windows.Storage.Pickers.FileOpenPicker
+            {
+                SuggestedStartLocation = Windows.Storage.Pickers.PickerLocationId.DocumentsLibrary,
+                ViewMode = Windows.Storage.Pickers.PickerViewMode.List,
+            };
+            picker.FileTypeFilter.Add(".html");
+            picker.FileTypeFilter.Add(".htm");
+            picker.FileTypeFilter.Add(".pdf");
+
+            WinRT.Interop.InitializeWithWindow.Initialize(
+                picker, WinRT.Interop.WindowNative.GetWindowHandle(this));
+
+            var file = await picker.PickSingleFileAsync();
+            if (file is null) return;
+
+            CreateTab(new Uri(file.Path).AbsoluteUri, select: true);
+        }
+        catch (Exception ex)
+        {
+            await ShowErrorAsync("打开文件失败", ex.Message);
+        }
+    }
+
     private void OpenBookmarks_Click(object sender, RoutedEventArgs e) => OpenInternalPage(BookmarksPage, "收藏夹");
 
     private void OpenSettings_Click(object sender, RoutedEventArgs e) => OpenInternalPage(SettingsPage, "设置");

@@ -210,10 +210,15 @@
                 <Button x:Name="MenuBtn" Padding="9" ToolTipService.ToolTip="更多">
                     <FontIcon Glyph="&#xE712;" FontSize="15" />
                     <Button.Flyout>
-                        <MenuFlyout Placement="BottomEdgeAlignedRight">
+                        <MenuFlyout Placement="BottomEdgeAlignedRight" Opening="MoreMenu_Opening">
                             <MenuFlyoutItem Text="新建无痕标签" Click="OpenInPrivate_Click">
                                 <MenuFlyoutItem.Icon>
                                     <FontIcon Glyph="&#xE72E;" />
+                                </MenuFlyoutItem.Icon>
+                            </MenuFlyoutItem>
+                            <MenuFlyoutItem Text="打开文件..." Click="OpenFile_Click">
+                                <MenuFlyoutItem.Icon>
+                                    <FontIcon Glyph="&#xE8E5;" />
                                 </MenuFlyoutItem.Icon>
                             </MenuFlyoutItem>
                             <MenuFlyoutSeparator />
@@ -250,6 +255,23 @@
                                     <FontIcon Glyph="&#xE8A7;" />
                                 </MenuFlyoutItem.Icon>
                             </MenuFlyoutItem>
+                            <MenuFlyoutSeparator />
+                            <MenuFlyoutSubItem x:Name="MoreToolsMenuItem" Text="更多工具">
+                                <MenuFlyoutSubItem.Icon>
+                                    <FontIcon Glyph="&#xE90F;" />
+                                </MenuFlyoutSubItem.Icon>
+                                <MenuFlyoutItem x:Name="TaskManagerMenuItem" Text="浏览器任务管理器" Click="OpenTaskManager_Click">
+                                    <MenuFlyoutItem.Icon>
+                                        <FontIcon Glyph="&#xE9D9;" />
+                                    </MenuFlyoutItem.Icon>
+                                </MenuFlyoutItem>
+                                <MenuFlyoutSeparator />
+                                <MenuFlyoutItem x:Name="ZoomStatusMenuItem" Text="缩放：100%" IsEnabled="False" />
+                                <MenuFlyoutSeparator />
+                                <MenuFlyoutItem x:Name="ZoomInMenuItem" Text="放大 (+10%)" Click="ZoomIn_Click" />
+                                <MenuFlyoutItem x:Name="ZoomOutMenuItem" Text="缩小 (-10%)" Click="ZoomOut_Click" />
+                                <MenuFlyoutItem x:Name="ZoomResetMenuItem" Text="重置为 100%" Click="ZoomReset_Click" />
+                            </MenuFlyoutSubItem>
                             <MenuFlyoutSeparator />
                             <MenuFlyoutItem Text="设置" Click="OpenSettings_Click">
                                 <MenuFlyoutItem.Icon>

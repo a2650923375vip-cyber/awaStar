@@ -45,6 +45,13 @@ public sealed partial class MainWindow
             return;
         }
 
+        // 缩放提示只属于按快捷键的那个标签，切标签 / 新建标签就收起
+        if (_islandKind == IslandKind.Zoom)
+        {
+            HideIsland();
+            return;
+        }
+
         // 下载确认占着岛时，音乐别抢
         if (_riskyDownloadTcs is not null)
         {
@@ -73,7 +80,7 @@ public sealed partial class MainWindow
             return;
         }
 
-        if (_islandKind is IslandKind.Download or IslandKind.External)
+        if (_islandKind is IslandKind.Download or IslandKind.External or IslandKind.Zoom)
         {
             return;   // 更急的提示占着
         }

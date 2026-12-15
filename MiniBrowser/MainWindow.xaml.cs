@@ -156,7 +156,11 @@ public sealed partial class MainWindow : Window
                 var k = (e.key || '').toLowerCase();
                 var ctrl = e.ctrlKey || e.metaKey;
                 var msg = null;
-                if (ctrl && e.shiftKey && k === 'tab') {
+                if (ctrl && !e.altKey && (k === '=' || k === '+' || e.code === 'NumpadAdd')) {
+                    msg = 'zoom-in';
+                } else if (ctrl && !e.altKey && (k === '-' || k === '_' || e.code === 'NumpadSubtract')) {
+                    msg = 'zoom-out';
+                } else if (ctrl && e.shiftKey && k === 'tab') {
                     msg = 'prev-tab';
                 } else if (ctrl && e.shiftKey && !e.altKey && k === 'n') {
                     msg = 'new-inprivate';
@@ -772,6 +776,7 @@ public sealed partial class MainWindow : Window
 
         // 灵动岛位置/开关也要等布局结算完再摆一次
         ApplyIslandSettings();
+        IslandShowStartupGreeting();
     }
 
     /// <summary>
@@ -816,7 +821,11 @@ public sealed partial class MainWindow : Window
 
             var candidate = args[1]?.Trim();
             if (string.IsNullOrWhiteSpace(candidate) || candidate.StartsWith("-")) return null;
-            if (!candidate.Contains('.') && !candidate.Contains("://") && !candidate.Contains("localhost"))
+            var looksLocal = candidate.StartsWith("file:", StringComparison.OrdinalIgnoreCase)
+                || candidate.StartsWith(@"\\", StringComparison.Ordinal)
+                || (candidate.Length >= 3 && char.IsLetter(candidate[0]) && candidate[1] == ':'
+                    && (candidate[2] == '\\' || candidate[2] == '/'));
+            if (!looksLocal && !candidate.Contains('.') && !candidate.Contains("://") && !candidate.Contains("localhost"))
                 return null;
 
             return NormalizeInput(candidate);
@@ -1175,6 +1184,9 @@ public sealed partial class MainWindow : Window
             if (args.IsSuccess)
                 _ = ApplyForceFontToDocumentAsync(core);
 
+            if (args.IsSuccess && (tab.ZoomPercent != 100 || tab.ZoomUsesFallback))
+                ApplyTabZoom(tab);
+
             if (!ReferenceEquals(_active, tab)) return;
 
             LoadingRing.IsActive = false;
@@ -1328,6 +1340,14 @@ public sealed partial class MainWindow : Window
 
             case "mute":
                 ToggleMute(_active);
+                break;
+
+            case "zoom-in":
+                AdjustZoom(+10);
+                break;
+
+            case "zoom-out":
+                AdjustZoom(-10);
                 break;
 
             case "island-hide":
@@ -1791,6 +1811,31 @@ public sealed partial class MainWindow : Window
         var text = (raw ?? string.Empty).Trim();
         if (text.Length == 0) return null;
 
+        // file: URI 和本地路径（地址栏直接粘贴 C:\a.html / C:/a.pdf / \\server\share\a.pdf）
+        if (text.StartsWith("file:", StringComparison.OrdinalIgnoreCase) &&
+            Uri.TryCreate(text, UriKind.Absolute, out var fileUri))
+        {
+            return fileUri.AbsoluteUri;
+        }
+
+        var localPath = text.Trim('"');
+        var isLocalPath = localPath.StartsWith(@"\\", StringComparison.Ordinal)
+            || (localPath.Length >= 3 && char.IsLetter(localPath[0]) && localPath[1] == ':'
+                && (localPath[2] == '\\' || localPath[2] == '/'));
+        if (isLocalPath)
+        {
+            try
+            {
+                var full = Path.GetFullPath(localPath);
+                if (File.Exists(full) || Directory.Exists(full))
+                    return new Uri(full).AbsoluteUri;
+            }
+            catch
+            {
+                // 非法路径继续按普通输入处理
+            }
+        }
+
         // 已经是完整 URL
         if (text.Contains("://", StringComparison.Ordinal) &&
             Uri.TryCreate(text, UriKind.Absolute, out var absolute))
@@ -1922,6 +1967,14 @@ public sealed partial class MainWindow : Window
 
         // Esc：先关扩展 popup，再交给后面的查找条逻辑
         if (e.Key == VirtualKey.Escape && !ctrl && !alt && !shift
+            && _taskManagerLayer?.Visibility == Visibility.Visible)
+        {
+            HideTaskManager();
+            e.Handled = true;
+            return;
+        }
+
+        if (e.Key == VirtualKey.Escape && !ctrl && !alt && !shift
             && ExtPopupLayer.Visibility == Visibility.Visible)
         {
             HideExtensionPopup();
@@ -1933,6 +1986,16 @@ public sealed partial class MainWindow : Window
         {
             switch (e.Key)
             {
+                case (VirtualKey)0xBB: // 主键盘 = / +
+                case VirtualKey.Add:   // 小键盘 +
+                    AdjustZoom(+10);
+                    e.Handled = true;
+                    return;
+                case (VirtualKey)0xBD: // 主键盘 - / _
+                case VirtualKey.Subtract: // 小键盘 -
+                    AdjustZoom(-10);
+                    e.Handled = true;
+                    return;
                 case VirtualKey.L:
                     FocusAddressBar();
                     e.Handled = true;
