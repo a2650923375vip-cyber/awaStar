@@ -919,6 +919,10 @@ public sealed partial class MainWindow
         var part = hour >= 5 && hour < 12 ? "早上好"
             : hour >= 12 && hour < 18 ? "下午好"
             : "晚上好";
+        // 按时段换图标：早上是半轮晨光，下午是太阳，晚上是月亮。
+        var glyph = hour >= 5 && hour < 12 ? "\uE793"
+            : hour >= 12 && hour < 18 ? "\uE706"
+            : "\uE708";
         var greeting = part + "，欢迎使用awaStar浏览器！";
 
         _islandKind = IslandKind.Info;
@@ -929,7 +933,7 @@ public sealed partial class MainWindow
         StopSpecLoop();
         IslandRingHost.Visibility = Visibility.Collapsed;
         IslandIcon.Visibility = Visibility.Visible;
-        IslandIcon.Glyph = "\uE706";
+        IslandIcon.Glyph = glyph;
         IslandPct.Text = string.Empty;
         IslandActions.Children.Clear();
         IslandActions.Visibility = Visibility.Collapsed;

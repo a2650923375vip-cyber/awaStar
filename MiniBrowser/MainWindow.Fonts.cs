@@ -139,10 +139,11 @@ public sealed partial class MainWindow
             var exe = Environment.ProcessPath ?? Process.GetCurrentProcess().MainModule?.FileName;
             if (!string.IsNullOrEmpty(exe))
             {
+                var oldPid = Environment.ProcessId;
                 Process.Start(new ProcessStartInfo
                 {
                     FileName = "cmd.exe",
-                    Arguments = $"/c timeout /t 2 /nobreak >nul & start \"\" \"{exe}\"",
+                    Arguments = $"/c timeout /t 2 /nobreak >nul & start \"\" \"{exe}\" --apply-ext-pending --wait-pid {oldPid}",
                     CreateNoWindow = true,
                     UseShellExecute = false,
                 });

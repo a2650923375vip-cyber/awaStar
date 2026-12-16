@@ -1275,6 +1275,15 @@ public sealed partial class MainWindow
                     OpenExtensionOptions(GetString(root, "id"));
                     break;
 
+                case "extSetPermission":
+                    {
+                        var extId = GetString(root, "id");
+                        var key = GetString(root, "key");
+                        var permValue = root.TryGetProperty("value", out var pv) && pv.ValueKind == JsonValueKind.True;
+                        SetExtensionPermission(core, extId, key, permValue);
+                        break;
+                    }
+
                 // ── 网络错误页上的三个动作 ──
                 case "errorRetry":
                     RetryFromErrorPage(tab);

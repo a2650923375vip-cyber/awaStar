@@ -1356,8 +1356,8 @@ function renderExtensionDetail(e) {
             : '仅当你点击扩展时，才允许它读取和更改网站数据。');
   const userScriptsDesc = e.hasUserScripts
     ? (en
-        ? 'This extension can run unreviewed code, which may put your device or data at risk. WebView2 grants user-script permissions automatically to extensions that declare them.'
-        : '此扩展能运行未经审核的代码，可能会使你的设备或数据面临风险。WebView2 内核对声明了该权限的扩展自动授予用户脚本权限。')
+        ? 'Allow this extension to run user scripts (unreviewed code). The change takes effect after restarting awaStar.'
+        : '允许此扩展运行用户脚本（未经审核的代码）。修改后需要重启 awaStar 才会生效。')
     : (en ? 'This extension does not declare the user-script permission.'
           : '此扩展未声明用户脚本权限。');
   const inPrivateDesc = en
@@ -1421,8 +1421,8 @@ function renderExtensionDetail(e) {
           <div class="name">${en ? 'Allow user scripts' : '允许用户脚本'}</div>
           <div class="desc">${esc(userScriptsDesc)}</div>
         </div>
-        <label class="switch" title="${en ? 'Managed by WebView2' : '由 WebView2 内核管理'}">
-          <input type="checkbox" data-ext-unsupported="userScripts" ${e.hasUserScripts ? 'checked' : ''}>
+        <label class="switch" title="${e.hasUserScripts ? (en ? 'Allow user scripts' : '允许用户脚本') : (en ? 'This extension does not declare user-script permission' : '此扩展未声明用户脚本权限')}">
+          <input type="checkbox" data-ext-perm="userScripts" ${e.userScriptsAllowed ? 'checked' : ''} ${e.hasUserScripts ? '' : 'disabled'}>
           <span></span>
         </label>
       </div>
@@ -1431,8 +1431,8 @@ function renderExtensionDetail(e) {
           <div class="name">${en ? 'Allow in InPrivate' : '在 InPrivate 中允许'}</div>
           <div class="desc">${esc(inPrivateDesc)}</div>
         </div>
-        <label class="switch" title="${en ? 'Managed by WebView2' : '由 WebView2 内核管理'}">
-          <input type="checkbox" data-ext-unsupported="inprivate">
+        <label class="switch" title="${en ? 'Allow in InPrivate' : '在 InPrivate 中允许'}">
+          <input type="checkbox" data-ext-perm="inPrivate" ${e.inPrivateAllowed ? 'checked' : ''}>
           <span></span>
         </label>
       </div>
@@ -1441,11 +1441,12 @@ function renderExtensionDetail(e) {
           <div class="name">${en ? 'Allow access to file URLs' : '允许访问文件 URL'}</div>
           <div class="desc">${esc(fileUrlDesc)}</div>
         </div>
-        <label class="switch" title="${en ? 'Managed by WebView2' : '由 WebView2 内核管理'}">
-          <input type="checkbox" data-ext-unsupported="fileUrl">
+        <label class="switch" title="${en ? 'Allow access to file URLs' : '允许访问文件 URL'}">
+          <input type="checkbox" data-ext-perm="fileUrl" ${e.fileUrlAllowed ? 'checked' : ''}>
           <span></span>
         </label>
       </div>
+      ${e.permissionsPending ? `<div class="ext-detail-hint" style="margin:8px 0 0; color:#e5c07b;">${en ? 'Permission changes are saved and will take effect after restarting awaStar.' : '权限修改已保存，重启 awaStar 后生效。'}</div>` : ''}
       <div class="ext-detail-source">${en ? 'Source: ' : '来源：'}${esc(sourceText)}</div>
       <div class="ext-detail-links">
         ${storeLink}${homepageLink}${optionsLink}
@@ -1918,22 +1919,14 @@ document.getElementById('pane-extensions').addEventListener('change', ev => {
     send('extEnable', { id: cb.getAttribute('data-ext'), value: cb.checked });
     return;
   }
-  const unsupported = ev.target.closest('input[data-ext-unsupported]');
-  if (unsupported) {
-    const key = unsupported.getAttribute('data-ext-unsupported');
-    const msg = i18nLang === 'en-US'
-      ? (key === 'userScripts'
-          ? 'User-script permission is granted automatically by WebView2 and cannot be changed here.'
-          : key === 'inprivate'
-            ? 'WebView2 does not expose the InPrivate extension permission toggle yet.'
-            : 'WebView2 does not expose the file URL access toggle yet.')
-      : (key === 'userScripts'
-          ? '用户脚本权限由 WebView2 内核自动授予，无法在这里修改'
-          : key === 'inprivate'
-            ? 'WebView2 尚未开放 InPrivate 扩展权限开关'
-            : 'WebView2 尚未开放文件 URL 访问权限开关');
-    toast(msg);
-    renderExtensions();
+  const perm = ev.target.closest('input[data-ext-perm]');
+  if (perm) {
+    if (!extDetailId) { renderExtensions(); return; }
+    send('extSetPermission', {
+      id: extDetailId,
+      key: perm.getAttribute('data-ext-perm'),
+      value: perm.checked,
+    });
     return;
   }
   if (ev.target.closest('#extSiteSelect')) {

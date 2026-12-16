@@ -5,6 +5,7 @@ using System.Linq;
 using System.Text.Json;
 using System.Threading.Tasks;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
 using Microsoft.Web.WebView2.Core;
 
 namespace MiniBrowser;
@@ -17,6 +18,7 @@ public sealed partial class MainWindow
 
     /// <summary>popup 里 chrome.tabs 垫片的脚本 id（每次打开前替换）。</summary>
     private string? _tabsShimId;
+    private bool _extPermissionDialogShown;
     /// <summary>上一次采用的 popup 宽度，用来抑制重复日志。</summary>
     private int _lastPopupWidth = -1;
 
@@ -412,6 +414,10 @@ public sealed partial class MainWindow
         public string SiteAccess { get; set; } = "click";
         public string HostText { get; set; } = "";
         public bool HasUserScripts { get; set; }
+        public bool UserScriptsAllowed { get; set; }
+        public bool InPrivateAllowed { get; set; }
+        public bool FileUrlAllowed { get; set; }
+        public bool PermissionsPending { get; set; }
         public string? StoreUrl { get; set; }
         public string? HomepageUrl { get; set; }
     }
@@ -522,6 +528,7 @@ public sealed partial class MainWindow
 
     private static ExtUiDetails ReadExtensionUiDetails(ExtensionRecord record)
     {
+        var permissionState = ExtensionPermissionStore.GetEffective(record.RuntimeId);
         var details = new ExtUiDetails
         {
             SizeText = FormatExtensionSize(MeasureExtensionFolder(
@@ -529,6 +536,10 @@ public sealed partial class MainWindow
             StoreUrl = record.Source == "store" && !string.IsNullOrWhiteSpace(record.StoreId)
                 ? "https://microsoftedge.microsoft.com/addons/detail/" + Uri.EscapeDataString(record.StoreId)
                 : null,
+            UserScriptsAllowed = permissionState.UserScripts,
+            InPrivateAllowed = permissionState.InPrivate,
+            FileUrlAllowed = permissionState.FileUrl,
+            PermissionsPending = ExtensionPermissionStore.HasPending(record.RuntimeId),
         };
         try
         {
@@ -596,11 +607,65 @@ public sealed partial class MainWindow
                     siteAccess = details.SiteAccess,
                     hostText = details.HostText,
                     hasUserScripts = details.HasUserScripts,
+                    userScriptsAllowed = details.UserScriptsAllowed,
+                    inPrivateAllowed = details.InPrivateAllowed,
+                    fileUrlAllowed = details.FileUrlAllowed,
+                    permissionsPending = details.PermissionsPending,
                     storeUrl = details.StoreUrl,
                     homepageUrl = details.HomepageUrl,
                 };
             })
             .ToArray();
+
+    private void SetExtensionPermission(CoreWebView2 core, string? id, string? key, bool value)
+    {
+        if (string.IsNullOrWhiteSpace(id) || string.IsNullOrWhiteSpace(key)) return;
+        var record = ExtensionStore.Find(id);
+        if (record is null) return;
+
+        if (!ExtensionPermissionStore.SetPending(id, key, value))
+        {
+            ExtLog($"{record.Name}: 保存扩展权限失败 {key}={value}");
+            SendDataToPage(core);
+            return;
+        }
+
+        ExtLog($"{record.Name}: 扩展权限 {key}={value} 已保存，等待重启生效");
+        SendDataToPage(core);
+        _ = OfferRestartForExtensionPermissionsAsync();
+    }
+
+    private async Task OfferRestartForExtensionPermissionsAsync()
+    {
+        if (_extPermissionDialogShown) return;
+        _extPermissionDialogShown = true;
+        try
+        {
+            var dialog = new ContentDialog
+            {
+                XamlRoot = RootGrid.XamlRoot,
+                Title = "扩展权限已更改",
+                Content = new TextBlock
+                {
+                    Text = "新的扩展权限已经保存，需要重启 awaStar 后才会在内核中生效。",
+                    TextWrapping = TextWrapping.Wrap,
+                },
+                PrimaryButtonText = "立即重启",
+                CloseButtonText = "稍后重启",
+                DefaultButton = ContentDialogButton.Primary,
+            };
+            var result = await dialog.ShowAsync();
+            if (result == ContentDialogResult.Primary)
+                RestartApp();
+        }
+        catch
+        {
+        }
+        finally
+        {
+            _extPermissionDialogShown = false;
+        }
+    }
 
     /// <summary>
     /// 检查更新：只处理"商店安装"的扩展——重新下 CRX，比对 manifest 里的 version，
