@@ -139,7 +139,10 @@ public sealed partial class MainWindow
                 var progress = new Progress<(long Done, long Total)>(p =>
                     ReportInstallProgress(core, storeId, pageName, p.Done, p.Total));
 
-                var source = await ExtensionInstaller.DownloadCrxAsync(storeId, crxFile, progress);
+                // 先发一条 0 字节进度：设置页的进度行会立刻出现，不再静默等下载
+                ReportInstallProgress(core, storeId, pageName, 0, 0);
+                var source = await ExtensionInstaller.DownloadCrxAsync(
+                    storeId, crxFile, progress, log: ExtLog);
 
                 // Edge 端点常年 500，Chrome 端点又不认 Edge 的 id。
                 // 拿商店页上的扩展名去 Chrome 商店搜一遍，命中就按那个 id 下。
@@ -154,8 +157,8 @@ public sealed partial class MainWindow
                         if (string.Equals(candidate, storeId, StringComparison.OrdinalIgnoreCase))
                             continue;
 
-                        source = await ExtensionInstaller.DownloadCrxAsync(candidate, crxFile);
-                        // 候选重试时的进度不再单独报，避免百分比来回跳
+                        source = await ExtensionInstaller.DownloadCrxAsync(
+                            candidate, crxFile, progress, log: ExtLog);
                         if (source is not null)
                         {
                             ExtLog($"命中候选 {candidate}（来源 {source}）");
@@ -167,7 +170,8 @@ public sealed partial class MainWindow
                 if (source is null)
                 {
                     ExtLog($"安装失败 {storeId}: 两个商店端点都没拿到包");
-                    NotifyInstallResult(core, false, pageName ?? storeId, "商店没有返回可用的安装包");
+                    NotifyInstallResult(core, false, pageName ?? storeId,
+                        "商店没有返回可用的安装包（可能是网络无法访问扩展商店）");
                     return false;
                 }
 

@@ -15,15 +15,45 @@ namespace MiniBrowser;
 /// </summary>
 internal static class ExtensionInstaller
 {
+    private static readonly TimeSpan ConnectTimeout = TimeSpan.FromSeconds(15);
+    private static readonly TimeSpan IdleTimeout = TimeSpan.FromSeconds(30);
+
     private static readonly HttpClient Http = CreateClient();
 
     private static HttpClient CreateClient()
     {
-        var client = new HttpClient { Timeout = TimeSpan.FromMinutes(5) };
+        // 超时由每次请求的 CancellationTokenSource 控制：
+        // 等响应头最多 15 秒，下载中连续 30 秒没有新数据就中止，避免卡五分钟。
+        var client = new HttpClient { Timeout = Timeout.InfiniteTimeSpan };
         client.DefaultRequestHeaders.TryAddWithoutValidation(
             "User-Agent",
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36 Edg/159.0.0.0");
         return client;
+    }
+
+    /// <summary>
+    /// Edge 商店端点会先 302 到一个 http CDN 地址；.NET 的 HttpClient 默认不跟随 HTTPS→HTTP 降级，
+    /// 所以这里手动跟一轮重定向。只接受绝对/相对 Location，最多 6 跳，防止循环。
+    /// </summary>
+    private static async Task<HttpResponseMessage> GetWithRedirectsAsync(
+        string url, CancellationToken token, Action<string>? log = null)
+    {
+        var current = new Uri(url);
+        for (var hop = 0; hop < 6; hop++)
+        {
+            using var req = new HttpRequestMessage(HttpMethod.Get, current);
+            var resp = await Http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, token);
+            if ((int)resp.StatusCode is 301 or 302 or 303 or 307 or 308
+                && resp.Headers.Location is { } loc)
+            {
+                current = loc.IsAbsoluteUri ? loc : new Uri(current, loc);
+                resp.Dispose();
+                log?.Invoke($"跟随重定向：{current.Host}");
+                continue;
+            }
+            return resp;
+        }
+        throw new HttpRequestException("重定向次数过多");
     }
 
     /// <summary>
@@ -33,32 +63,44 @@ internal static class ExtensionInstaller
     public static async Task<string?> DownloadCrxAsync(
         string extensionId, string destFile,
         IProgress<(long Done, long Total)>? progress = null,
-        CancellationToken token = default)
+        CancellationToken token = default,
+        Action<string>? log = null)
     {
         foreach (var (name, url) in BuildCandidates(extensionId))
         {
+            if (token.IsCancellationRequested)
+                return null;
+
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
+            timeout.CancelAfter(ConnectTimeout);
+            var tmp = destFile + ".part";
             try
             {
-                using var resp = await Http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, token);
+                log?.Invoke($"下载扩展 {extensionId}：尝试 {name} 端点");
+                using var resp = await GetWithRedirectsAsync(url, timeout.Token, log);
                 if (!resp.IsSuccessStatusCode)
+                {
+                    log?.Invoke($"{name} 端点返回 HTTP {(int)resp.StatusCode}");
                     continue;
+                }
 
                 Directory.CreateDirectory(Path.GetDirectoryName(destFile)!);
 
                 // 边下边报进度：CRX 动辄几 MB 到几十 MB，不给用户反馈会像卡死
                 var total = resp.Content.Headers.ContentLength ?? -1;
-                var tmp = destFile + ".part";
                 long done = 0;
+                timeout.CancelAfter(IdleTimeout);
 
-                await using (var src = await resp.Content.ReadAsStreamAsync(token))
+                await using (var src = await resp.Content.ReadAsStreamAsync(timeout.Token))
                 await using (var dst = File.Create(tmp))
                 {
                     var buffer = new byte[81920];
                     int read;
-                    while ((read = await src.ReadAsync(buffer, token)) > 0)
+                    while ((read = await src.ReadAsync(buffer, timeout.Token)) > 0)
                     {
-                        await dst.WriteAsync(buffer.AsMemory(0, read), token);
+                        await dst.WriteAsync(buffer.AsMemory(0, read), timeout.Token);
                         done += read;
+                        timeout.CancelAfter(IdleTimeout);
                         progress?.Report((done, total));
                     }
                 }
@@ -67,9 +109,10 @@ internal static class ExtensionInstaller
                 var head = new byte[4];
                 await using (var check = File.OpenRead(tmp))
                 {
-                    if (await check.ReadAsync(head, token) < 4)
+                    if (await check.ReadAsync(head, timeout.Token) < 4)
                     {
                         try { File.Delete(tmp); } catch { }
+                        log?.Invoke($"{name} 端点返回了空内容");
                         continue;
                     }
                 }
@@ -77,6 +120,7 @@ internal static class ExtensionInstaller
                 if (head[0] != 'C' || head[1] != 'r' || head[2] != '2' || head[3] != '4')
                 {
                     try { File.Delete(tmp); } catch { }
+                    log?.Invoke($"{name} 端点返回的不是 CRX");
                     continue;
                 }
 
@@ -86,11 +130,23 @@ internal static class ExtensionInstaller
                 }
 
                 File.Move(tmp, destFile);
+                log?.Invoke($"{name} 端点下载完成，共 {done} 字节");
                 return name;
             }
-            catch
+            catch (OperationCanceledException) when (!token.IsCancellationRequested)
             {
-                // 换个源继续试
+                try { if (File.Exists(tmp)) File.Delete(tmp); } catch { }
+                log?.Invoke($"{name} 端点超时");
+            }
+            catch (OperationCanceledException)
+            {
+                try { if (File.Exists(tmp)) File.Delete(tmp); } catch { }
+                return null;
+            }
+            catch (Exception ex)
+            {
+                try { if (File.Exists(tmp)) File.Delete(tmp); } catch { }
+                log?.Invoke($"{name} 端点失败：{ex.GetType().Name} {ex.Message}");
             }
         }
 
@@ -139,8 +195,9 @@ internal static class ExtensionInstaller
 
     private static (string Name, string Url)[] BuildCandidates(string id) =>
     [
+        // Edge 商店的最小可用地址：带 prod/prodversion 等参数的旧写法会稳定返回 500。
         ("edge", $"https://edge.microsoft.com/extensionwebstorebase/v1/crx?response=redirect" +
-                 $"&prod=chromiumcrx&prodchannel=&prodversion=159.0.0.0&acceptformat=crx2,crx3&x=id%3D{id}%26uc"),
+                 $"&x=id%3D{id}%26installsource%3Dondemand%26uc"),
         ("chrome", $"https://clients2.google.com/service/update2/crx?response=redirect" +
                    $"&os=win&arch=x86-64&os_arch=x86-64&nacl_arch=x86-64&prod=chromiumcrx&prodchannel=" +
                    $"&prodversion=159.0.0.0&acceptformat=crx2,crx3&x=id%3D{id}%26uc"),
@@ -162,11 +219,13 @@ internal static class ExtensionInstaller
         try
         {
             var url = "https://chromewebstore.google.com/search/" + Uri.EscapeDataString(name.Trim());
-            using var resp = await Http.GetAsync(url, token);
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
+            timeout.CancelAfter(ConnectTimeout);
+            using var resp = await Http.GetAsync(url, timeout.Token);
             if (!resp.IsSuccessStatusCode)
                 return found;
 
-            var html = await resp.Content.ReadAsStringAsync(token);
+            var html = await resp.Content.ReadAsStringAsync(timeout.Token);
             foreach (Match m in IdPattern.Matches(html))
             {
                 if (!found.Contains(m.Value))
