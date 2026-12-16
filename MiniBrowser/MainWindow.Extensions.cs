@@ -334,25 +334,38 @@ public sealed partial class MainWindow
     /// <summary>启用 / 停用（内核侧）。</summary>
     private async Task<int> SetExtensionEnabledAsync(CoreWebView2 core, string id, bool enabled)
     {
-        var record = ExtensionStore.Find(id);
-        var list = await core.Profile.GetBrowserExtensionsAsync();
-        var match = list.FirstOrDefault(e =>
-            string.Equals(e.Id, record?.RuntimeId ?? id, StringComparison.OrdinalIgnoreCase))
-            ?? list.FirstOrDefault(e =>
-                string.Equals(e.Name, record?.Name, StringComparison.OrdinalIgnoreCase));
-
-        if (match is null)
-            return -1;
-
-        await match.EnableAsync(enabled);
-
-        if (record is not null)
+        try
         {
-            record.Enabled = enabled;
-            ExtensionStore.Save();
-        }
+            var record = ExtensionStore.Find(id);
+            var list = await core.Profile.GetBrowserExtensionsAsync();
+            var match = list.FirstOrDefault(e =>
+                string.Equals(e.Id, record?.RuntimeId ?? id, StringComparison.OrdinalIgnoreCase))
+                ?? list.FirstOrDefault(e =>
+                    string.Equals(e.Name, record?.Name, StringComparison.OrdinalIgnoreCase));
 
-        return match.IsEnabled ? 1 : 0;
+            if (match is null)
+            {
+                ExtLog($"切换扩展失败：内核列表里找不到 {id}");
+                return -1;
+            }
+
+            ExtLog($"切换扩展 {match.Name}（{match.Id}）→ enabled={enabled}，切换前={match.IsEnabled}");
+            await match.EnableAsync(enabled);
+            ExtLog($"切换扩展完成 {match.Id} IsEnabled={match.IsEnabled}");
+
+            if (record is not null)
+            {
+                record.Enabled = match.IsEnabled;
+                ExtensionStore.Save();
+            }
+
+            return match.IsEnabled ? 1 : 0;
+        }
+        catch (Exception ex)
+        {
+            ExtLog($"切换扩展异常 {id}: {ex.Message}");
+            return -1;
+        }
     }
 
     /// <summary>卸载：内核侧移除 + 清单移除 + 清掉我们自己缓存的那份。</summary>
@@ -391,20 +404,201 @@ public sealed partial class MainWindow
         return true;
     }
 
+    private sealed class ExtUiDetails
+    {
+        public string Description { get; set; } = "";
+        public string IconDataUrl { get; set; } = "";
+        public string SizeText { get; set; } = "";
+        public string SiteAccess { get; set; } = "click";
+        public string HostText { get; set; } = "";
+        public bool HasUserScripts { get; set; }
+        public string? StoreUrl { get; set; }
+        public string? HomepageUrl { get; set; }
+    }
+
+    private static readonly Dictionary<string, long> _extSizeCache = new(StringComparer.OrdinalIgnoreCase);
+
+    private static string FormatExtensionSize(long bytes)
+    {
+        if (bytes <= 0) return "—";
+        double mb = bytes / (1024.0 * 1024.0);
+        if (mb >= 0.05)
+            return mb.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture) + " MB";
+        return (bytes / 1024.0).ToString("0.#", System.Globalization.CultureInfo.InvariantCulture) + " KB";
+    }
+
+    private static long MeasureExtensionFolder(string? folder, string cacheKey)
+    {
+        if (string.IsNullOrWhiteSpace(folder) || !Directory.Exists(folder)) return 0;
+        lock (_extSizeCache)
+        {
+            if (_extSizeCache.TryGetValue(cacheKey, out var cached)) return cached;
+        }
+
+        long total = 0;
+        try
+        {
+            foreach (var file in Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories))
+            {
+                try { total += new FileInfo(file).Length; } catch { }
+            }
+        }
+        catch { }
+
+        lock (_extSizeCache) _extSizeCache[cacheKey] = total;
+        return total;
+    }
+
+    private static bool IsExtensionHostPattern(string value)
+        => value.Equals("<all_urls>", StringComparison.OrdinalIgnoreCase)
+           || value.Contains("://", StringComparison.Ordinal);
+
+    private static bool IsAllSitesPattern(IEnumerable<string> hosts)
+    {
+        var list = hosts.ToList();
+        if (list.Any(h => h.Equals("<all_urls>", StringComparison.OrdinalIgnoreCase)
+                          || h.Equals("*://*/*", StringComparison.OrdinalIgnoreCase)))
+            return true;
+        return list.Any(h => h.StartsWith("http://*", StringComparison.OrdinalIgnoreCase))
+               && list.Any(h => h.StartsWith("https://*", StringComparison.OrdinalIgnoreCase));
+    }
+
+    private static string ReadManifestIconDataUrl(string? folder, JsonElement root)
+    {
+        if (string.IsNullOrWhiteSpace(folder)) return "";
+        try
+        {
+            var candidates = new List<(int Score, string Path)>();
+            void AddIconValue(JsonElement el)
+            {
+                if (el.ValueKind == JsonValueKind.String)
+                {
+                    var s = el.GetString();
+                    if (!string.IsNullOrWhiteSpace(s)) candidates.Add((0, s!));
+                }
+                else if (el.ValueKind == JsonValueKind.Object)
+                {
+                    foreach (var prop in el.EnumerateObject())
+                    {
+                        if (prop.Value.ValueKind != JsonValueKind.String) continue;
+                        int score = int.TryParse(prop.Name, out var n) ? n : 0;
+                        var s = prop.Value.GetString();
+                        if (!string.IsNullOrWhiteSpace(s)) candidates.Add((score, s!));
+                    }
+                }
+            }
+
+            if (root.TryGetProperty("icons", out var icons)) AddIconValue(icons);
+            if (root.TryGetProperty("action", out var action) && action.ValueKind == JsonValueKind.Object
+                && action.TryGetProperty("default_icon", out var actionIcon))
+                AddIconValue(actionIcon);
+            if (root.TryGetProperty("browser_action", out var browserAction) && browserAction.ValueKind == JsonValueKind.Object
+                && browserAction.TryGetProperty("default_icon", out var browserActionIcon))
+                AddIconValue(browserActionIcon);
+
+            foreach (var item in candidates.OrderByDescending(c => c.Score))
+            {
+                var rel = item.Path.TrimStart('/', '\\').Replace('/', Path.DirectorySeparatorChar);
+                var full = Path.Combine(folder, rel);
+                if (!File.Exists(full)) continue;
+                if (new FileInfo(full).Length > 512 * 1024) continue;
+                var ext = Path.GetExtension(full).ToLowerInvariant();
+                var mime = ext switch
+                {
+                    ".png" => "image/png",
+                    ".jpg" or ".jpeg" => "image/jpeg",
+                    ".webp" => "image/webp",
+                    ".gif" => "image/gif",
+                    ".svg" => "image/svg+xml",
+                    _ => "",
+                };
+                if (mime.Length == 0) continue;
+                return "data:" + mime + ";base64," + Convert.ToBase64String(File.ReadAllBytes(full));
+            }
+        }
+        catch { }
+        return "";
+    }
+
+    private static ExtUiDetails ReadExtensionUiDetails(ExtensionRecord record)
+    {
+        var details = new ExtUiDetails
+        {
+            SizeText = FormatExtensionSize(MeasureExtensionFolder(
+                record.Folder, record.StoreId + "|" + record.Version + "|" + record.Folder)),
+            StoreUrl = record.Source == "store" && !string.IsNullOrWhiteSpace(record.StoreId)
+                ? "https://microsoftedge.microsoft.com/addons/detail/" + Uri.EscapeDataString(record.StoreId)
+                : null,
+        };
+        try
+        {
+            var manifest = Path.Combine(record.Folder, "manifest.json");
+            if (!File.Exists(manifest)) return details;
+            using var doc = JsonDocument.Parse(File.ReadAllText(manifest));
+            var root = doc.RootElement;
+            if (root.TryGetProperty("description", out var description) && description.ValueKind == JsonValueKind.String)
+                details.Description = ResolveManifestMessage(record.Folder, description.GetString() ?? "");
+            if (root.TryGetProperty("homepage_url", out var homepage) && homepage.ValueKind == JsonValueKind.String)
+                details.HomepageUrl = homepage.GetString();
+            details.IconDataUrl = ReadManifestIconDataUrl(record.Folder, root);
+
+            var hosts = new List<string>();
+            var perms = new List<string>();
+            void CollectPermissions(JsonElement arr)
+            {
+                if (arr.ValueKind != JsonValueKind.Array) return;
+                foreach (var el in arr.EnumerateArray())
+                {
+                    if (el.ValueKind != JsonValueKind.String) continue;
+                    var value = el.GetString() ?? "";
+                    if (string.IsNullOrWhiteSpace(value)) continue;
+                    if (IsExtensionHostPattern(value)) hosts.Add(value);
+                    else perms.Add(value);
+                }
+            }
+            if (root.TryGetProperty("permissions", out var permissions)) CollectPermissions(permissions);
+            if (root.TryGetProperty("host_permissions", out var hostPermissions)) CollectPermissions(hostPermissions);
+
+            details.HasUserScripts = perms.Any(p => p.Equals("userScripts", StringComparison.OrdinalIgnoreCase));
+            var distinctHosts = hosts.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            details.HostText = string.Join(", ", distinctHosts.Take(4));
+            details.SiteAccess = distinctHosts.Count == 0 ? "click"
+                : IsAllSitesPattern(distinctHosts) ? "all" : "specific";
+        }
+        catch
+        {
+            // manifest 读不出来就只显示基础信息
+        }
+        return details;
+    }
+
     /// <summary>把清单 + 内核状态打包给设置页用。</summary>
     private static object[] SnapshotExtensions()
         => ExtensionStore.State.Items
             .OrderBy(i => i.Name, StringComparer.CurrentCulture)
-            .Select(i => (object)new
+            .Select(i =>
             {
-                id = i.RuntimeId,
-                storeId = i.StoreId,
-                name = i.Name,
-                version = i.Version,
-                source = i.Source,
-                enabled = i.Enabled,
-                pinned = i.IsPinned,
-                nameMatched = i.NameMatched,
+                var details = ReadExtensionUiDetails(i);
+                return (object)new
+                {
+                    id = i.RuntimeId,
+                    storeId = i.StoreId,
+                    name = i.Name,
+                    version = i.Version,
+                    source = i.Source,
+                    enabled = i.Enabled,
+                    pinned = i.IsPinned,
+                    nameMatched = i.NameMatched,
+                    optionsUrl = BuildExtensionOptionsUrl(i),
+                    description = details.Description,
+                    icon = details.IconDataUrl,
+                    sizeText = details.SizeText,
+                    siteAccess = details.SiteAccess,
+                    hostText = details.HostText,
+                    hasUserScripts = details.HasUserScripts,
+                    storeUrl = details.StoreUrl,
+                    homepageUrl = details.HomepageUrl,
+                };
             })
             .ToArray();
 
@@ -644,6 +838,10 @@ public sealed partial class MainWindow
 
     /// <summary>manifest 里的 name 常常是 __MSG_name__ 占位符，按 _locales 解析成真名字。</summary>
     private static string ResolveManifestName(string folder, string raw)
+        => ResolveManifestMessage(folder, raw);
+
+    /// <summary>按 _locales 解析 manifest 中的 __MSG_xxx__ 占位符（name / description 等通用）。</summary>
+    private static string ResolveManifestMessage(string folder, string raw)
     {
         if (string.IsNullOrWhiteSpace(raw)) return raw;
 
@@ -716,6 +914,79 @@ public sealed partial class MainWindow
             // manifest 读不出来就当没有 popup
         }
         return null;
+    }
+
+    /// <summary>读扩展的 manifest，找它自己的设置页面（options_ui / options_page）。</summary>
+    private static string? ReadManifestOptionsPage(string? folder)
+    {
+        if (string.IsNullOrWhiteSpace(folder)) return null;
+        try
+        {
+            var path = Path.Combine(folder, "manifest.json");
+            if (!File.Exists(path)) return null;
+
+            using var doc = JsonDocument.Parse(File.ReadAllText(path));
+            var root = doc.RootElement;
+
+            if (root.TryGetProperty("options_ui", out var ui))
+            {
+                if (ui.ValueKind == JsonValueKind.Object &&
+                    ui.TryGetProperty("page", out var pageEl) &&
+                    pageEl.ValueKind == JsonValueKind.String)
+                {
+                    var page = pageEl.GetString();
+                    if (!string.IsNullOrWhiteSpace(page)) return page!.TrimStart('/');
+                }
+            }
+
+            if (root.TryGetProperty("options_page", out var pageProp) &&
+                pageProp.ValueKind == JsonValueKind.String)
+            {
+                var page = pageProp.GetString();
+                if (!string.IsNullOrWhiteSpace(page)) return page!.TrimStart('/');
+            }
+        }
+        catch
+        {
+            // manifest 读不出来就当没有设置页
+        }
+        return null;
+    }
+
+    private static string? BuildExtensionOptionsUrl(ExtensionRecord record)
+    {
+        var page = ReadManifestOptionsPage(record.Folder);
+        if (string.IsNullOrWhiteSpace(page)) return null;
+
+        var id = string.IsNullOrWhiteSpace(record.RuntimeId) ? record.StoreId : record.RuntimeId;
+        if (string.IsNullOrWhiteSpace(id)) return null;
+
+        if (page.StartsWith("chrome-extension://", StringComparison.OrdinalIgnoreCase))
+            return page;
+
+        return $"chrome-extension://{id}/{page.Replace('\\', '/')}";
+    }
+
+    private void OpenExtensionOptions(string? id)
+    {
+        if (string.IsNullOrWhiteSpace(id)) return;
+        var record = ExtensionStore.Find(id);
+        if (record is null) return;
+        if (!record.Enabled)
+        {
+            ExtLog($"{record.Name}: 扩展已停用，无法打开扩展选项");
+            return;
+        }
+
+        var url = BuildExtensionOptionsUrl(record);
+        if (string.IsNullOrWhiteSpace(url))
+        {
+            ExtLog($"{record.Name}: 这个扩展没有设置页面（manifest 里没有 options_ui / options_page）");
+            return;
+        }
+
+        ExtLog($"{record.Name}: 打开扩展选项 {url}");
+        CreateTab(url, select: true, title: $"{record.Name} · 扩展选项");
     }
 
     /// <summary>点扩展本身 → 打开它自己的操作页面（chrome-extension://id/popup.html）。</summary>

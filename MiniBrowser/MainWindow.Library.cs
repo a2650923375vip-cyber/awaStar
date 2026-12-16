@@ -1235,18 +1235,21 @@ public sealed partial class MainWindow
                     {
                         var extId = GetString(root, "id");
                         var extName = GetString(root, "name");
-                        _ = InstallExtensionAsync(core, extId, extName).ContinueWith(_ => SendDataToPage(core));
+                        _ = InstallExtensionAsync(core, extId, extName)
+                            .ContinueWith(_ => DispatcherQueue.TryEnqueue(() => SendDataToPage(core)));
                         break;
                     }
 
                 case "extImportLocal":
-                    _ = ImportLocalExtensionsAsync(core).ContinueWith(_ => SendDataToPage(core));
+                    _ = ImportLocalExtensionsAsync(core)
+                        .ContinueWith(_ => DispatcherQueue.TryEnqueue(() => SendDataToPage(core)));
                     break;
 
                 case "extRemove":
                     {
                         var extId = GetString(root, "id");
-                        _ = UninstallExtensionAsync(core, extId).ContinueWith(_ => SendDataToPage(core));
+                        _ = UninstallExtensionAsync(core, extId)
+                            .ContinueWith(_ => DispatcherQueue.TryEnqueue(() => SendDataToPage(core)));
                         break;
                     }
 
@@ -1254,7 +1257,8 @@ public sealed partial class MainWindow
                     {
                         var extId = GetString(root, "id");
                         var enable = root.TryGetProperty("value", out var v) && v.ValueKind == JsonValueKind.True;
-                        _ = SetExtensionEnabledAsync(core, extId, enable).ContinueWith(_ => SendDataToPage(core));
+                        _ = SetExtensionEnabledAsync(core, extId, enable)
+                            .ContinueWith(_ => DispatcherQueue.TryEnqueue(() => SendDataToPage(core)));
                         break;
                     }
 
@@ -1263,7 +1267,12 @@ public sealed partial class MainWindow
                     break;
 
                 case "extUpdate":
-                    _ = CheckExtensionsUpdateAsync(core).ContinueWith(_ => SendDataToPage(core));
+                    _ = CheckExtensionsUpdateAsync(core)
+                        .ContinueWith(_ => DispatcherQueue.TryEnqueue(() => SendDataToPage(core)));
+                    break;
+
+                case "extOptions":
+                    OpenExtensionOptions(GetString(root, "id"));
                     break;
 
                 // ── 网络错误页上的三个动作 ──
