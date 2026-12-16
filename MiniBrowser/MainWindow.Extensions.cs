@@ -417,6 +417,7 @@ public sealed partial class MainWindow
         public bool UserScriptsAllowed { get; set; }
         public bool InPrivateAllowed { get; set; }
         public bool FileUrlAllowed { get; set; }
+        public bool NotificationsEnabled { get; set; } = true;
         public bool PermissionsPending { get; set; }
         public string? StoreUrl { get; set; }
         public string? HomepageUrl { get; set; }
@@ -539,7 +540,10 @@ public sealed partial class MainWindow
             UserScriptsAllowed = permissionState.UserScripts,
             InPrivateAllowed = permissionState.InPrivate,
             FileUrlAllowed = permissionState.FileUrl,
-            PermissionsPending = ExtensionPermissionStore.HasPending(record.RuntimeId),
+            NotificationsEnabled = record.NotificationsEnabled,
+            PermissionsPending = ExtensionPermissionStore.HasPending(record.RuntimeId) ||
+                                 ExtensionPermissionStore.IsNotificationPrefPending(
+                                     record.RuntimeId, record.NotificationsEnabled),
         };
         try
         {
@@ -610,6 +614,7 @@ public sealed partial class MainWindow
                     userScriptsAllowed = details.UserScriptsAllowed,
                     inPrivateAllowed = details.InPrivateAllowed,
                     fileUrlAllowed = details.FileUrlAllowed,
+                    notificationsEnabled = details.NotificationsEnabled,
                     permissionsPending = details.PermissionsPending,
                     storeUrl = details.StoreUrl,
                     homepageUrl = details.HomepageUrl,
@@ -635,6 +640,61 @@ public sealed partial class MainWindow
         _ = OfferRestartForExtensionPermissionsAsync();
     }
 
+    private void SetExtensionNotifications(CoreWebView2 core, string? id, bool value)
+    {
+        if (string.IsNullOrWhiteSpace(id)) return;
+        var record = ExtensionStore.Find(id);
+        if (record is null) return;
+
+        record.NotificationsEnabled = value;
+        ExtensionStore.Save();
+        ExtLog($"{record.Name}: 扩展通知 {(value ? "已开启" : "已关闭")}");
+        SendDataToPage(core);
+        _ = OfferRestartForExtensionPermissionsAsync();
+    }
+
+    /// <summary>
+    /// WebView2 把普通页面/扩展页面的 Web Notification 交给宿主决定是否显示。
+    /// chrome.notifications 原生扩展通知走 Chromium 的 Preferences 偏好，
+    /// 在 ExtensionPermissionStore 中于启动前同步。
+    /// 关闭某个扩展的通知时，直接吞掉对应来源的通知，不显示系统通知。
+    /// </summary>
+    private void OnNotificationReceived(CoreWebView2 sender, CoreWebView2NotificationReceivedEventArgs args)
+    {
+        try
+        {
+            var origin = args.SenderOrigin ?? string.Empty;
+            string? runtimeId = null;
+            const string extPrefix = "chrome-extension://";
+            if (origin.StartsWith(extPrefix, StringComparison.OrdinalIgnoreCase))
+            {
+                var rest = origin.Substring(extPrefix.Length);
+                var slash = rest.IndexOf('/');
+                runtimeId = slash >= 0 ? rest.Substring(0, slash) : rest;
+            }
+
+            var record = string.IsNullOrEmpty(runtimeId) ? null : ExtensionStore.Find(runtimeId);
+            var blocked = record is not null && !record.NotificationsEnabled;
+            ExtLog($"[通知] 来源={origin} 扩展={(record?.Name ?? "-")} 允许={(record?.NotificationsEnabled.ToString() ?? "-")} 拦截={blocked}");
+            if (!blocked) return;
+
+            args.Handled = true;
+            try
+            {
+                args.Notification.ReportShown();
+                args.Notification.ReportClosed();
+            }
+            catch (Exception ex)
+            {
+                ExtLog($"[通知] 关闭通知状态失败: {ex.Message}");
+            }
+        }
+        catch (Exception ex)
+        {
+            ExtLog($"[通知] 处理通知失败: {ex.Message}");
+        }
+    }
+
     private async Task OfferRestartForExtensionPermissionsAsync()
     {
         if (_extPermissionDialogShown) return;
@@ -647,7 +707,7 @@ public sealed partial class MainWindow
                 Title = "扩展权限已更改",
                 Content = new TextBlock
                 {
-                    Text = "新的扩展权限已经保存，需要重启 awaStar 后才会在内核中生效。",
+                    Text = "新的扩展权限或通知设置已经保存，需要重启 awaStar 后才会在内核中生效。",
                     TextWrapping = TextWrapping.Wrap,
                 },
                 PrimaryButtonText = "立即重启",

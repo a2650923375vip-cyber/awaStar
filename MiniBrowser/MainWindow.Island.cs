@@ -4,9 +4,11 @@ using System.Collections.Generic;
 using System.IO;
 using System.Numerics;
 using System.Threading.Tasks;
+using Microsoft.UI.Composition;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Hosting;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Shapes;
@@ -50,6 +52,10 @@ public sealed partial class MainWindow
     private bool _islandExpanded;
     private DispatcherQueueTimer? _islandHideTimer;
     private DispatcherQueueTimer? _islandAnim;
+    private Vector3KeyFrameAnimation? _islandScaleAnim;
+    private Vector3KeyFrameAnimation? _islandTranslateAnim;
+    private ScalarKeyFrameAnimation? _islandOpacityAnim;
+    private bool _islandAnimRunning;
     private double _islandAnimFromOpacity, _islandAnimToOpacity;
     private double _islandAnimFromY, _islandAnimToY;
     private DateTime _islandAnimStart;
@@ -966,10 +972,12 @@ public sealed partial class MainWindow
     private void IslandHost_SizeChanged(object sender, SizeChangedEventArgs e)
     {
         // 缩放中心固定到胶囊正中，避免不同宽度下"从左边长出来"
-        if (IslandScale is not null && IslandHost is not null)
+        if (IslandHost is not null)
         {
-            IslandScale.CenterX = IslandHost.ActualWidth / 2;
-            IslandScale.CenterY = IslandHost.ActualHeight / 2;
+            IslandHost.CenterPoint = new Vector3(
+                (float)(IslandHost.ActualWidth / 2),
+                (float)(IslandHost.ActualHeight / 2),
+                0f);
         }
     }
 
@@ -1005,6 +1013,7 @@ public sealed partial class MainWindow
 
     private void AnimateIslandIn()
     {
+        StopIslandAnimations(false);
         _islandAnimMode = IslandAnimMode.In;
         _fromScaleX = 0.68;
         _fromScaleY = 0.86;
@@ -1016,20 +1025,22 @@ public sealed partial class MainWindow
         _toOpacity = 1;
         _islandCollapseWhenDone = false;
         _islandAnimMs = 620;
-        ApplyIslandFrame(0);   // 关键：先把第 0 帧画上去，否则会以"上一条的终态"闪一帧
+        ApplyIslandFrame(0);   // 先把第 0 帧画上去，避免闪上一帧的终态
         RunIslandAnim();
     }
 
     private void AnimateIslandOut()
     {
+        var cur = GetCurrentIslandState();
+        StopIslandAnimations(false);
         _islandAnimMode = IslandAnimMode.Out;
-        _fromScaleX = IslandScale?.ScaleX ?? 1;
-        _fromScaleY = IslandScale?.ScaleY ?? 1;
+        _fromScaleX = cur.Sx;
+        _fromScaleY = cur.Sy;
         _toScaleX = 0.78;
         _toScaleY = 0.9;
-        _fromY = IslandHost.Translation.Y;
+        _fromY = cur.Y;
         _toY = -6;
-        _fromOpacity = IslandHost.Opacity;
+        _fromOpacity = cur.Opacity;
         _toOpacity = 0;
         _islandCollapseWhenDone = true;
         _islandAnimMs = 300;
@@ -1046,14 +1057,16 @@ public sealed partial class MainWindow
             return;
         }
 
+        var cur = GetCurrentIslandState();
+        StopIslandAnimations(false);
         _islandAnimMode = IslandAnimMode.Pulse;
-        _fromScaleX = IslandScale?.ScaleX ?? 1;
-        _fromScaleY = IslandScale?.ScaleY ?? 1;
+        _fromScaleX = cur.Sx;
+        _fromScaleY = cur.Sy;
         _toScaleX = 1;
         _toScaleY = 1;
-        _fromY = IslandHost.Translation.Y;
+        _fromY = cur.Y;
         _toY = 0;
-        _fromOpacity = IslandHost.Opacity;
+        _fromOpacity = cur.Opacity;
         _toOpacity = 1;
         _islandCollapseWhenDone = false;
         _islandAnimMs = 340;
@@ -1062,7 +1075,7 @@ public sealed partial class MainWindow
     }
 
     /// <summary>把某一时刻的动画帧同步写到控件上（p ∈ [0,1]）。</summary>
-    private void ApplyIslandFrame(double p)
+    private (double Sx, double Sy, double Opacity, double Y) ComputeIslandFrame(double p)
     {
         double sx, sy, opacity, y;
         switch (_islandAnimMode)
@@ -1100,62 +1113,140 @@ public sealed partial class MainWindow
             }
         }
 
-        if (IslandScale is not null)
+        return (sx, sy, opacity, y);
+    }
+
+    private (double Sx, double Sy, double Opacity, double Y) GetCurrentIslandState()
+    {
+        if (_islandAnimRunning)
         {
-            IslandScale.ScaleX = sx;
-            IslandScale.ScaleY = sy;
+            var p = Math.Clamp((DateTime.UtcNow - _islandAnimStart).TotalMilliseconds / _islandAnimMs, 0, 1);
+            return ComputeIslandFrame(p);
         }
 
-        IslandHost.Opacity = opacity;
-        IslandHost.Translation = new Vector3(0, (float)y, 40);
+        return (IslandHost.Scale.X, IslandHost.Scale.Y, IslandHost.Opacity, IslandHost.Translation.Y);
+    }
+
+    private void ApplyIslandFrame(double p)
+    {
+        var f = ComputeIslandFrame(p);
+        IslandHost.Scale = new Vector3((float)f.Sx, (float)f.Sy, 1f);
+        IslandHost.Opacity = f.Opacity;
+        IslandHost.Translation = new Vector3(0, (float)f.Y, 40);
+    }
+
+    private void StopIslandAnimations(bool applyFinalFrame)
+    {
+        _islandAnim?.Stop();
+        _islandAnimRunning = false;
+        try
+        {
+            if (_islandScaleAnim is not null) IslandHost.StopAnimation(_islandScaleAnim);
+            if (_islandTranslateAnim is not null) IslandHost.StopAnimation(_islandTranslateAnim);
+            if (_islandOpacityAnim is not null) IslandHost.StopAnimation(_islandOpacityAnim);
+        }
+        catch
+        {
+        }
+        _islandScaleAnim = null;
+        _islandTranslateAnim = null;
+        _islandOpacityAnim = null;
+        if (applyFinalFrame)
+        {
+            ApplyIslandFrame(1);
+        }
+    }
+
+    private void StartIslandCompositionAnimations()
+    {
+        // 不能对 IslandHost 自己调用 GetElementVisual：WinUI 3 会把这个元素标记为
+        // “由 ElementCompositionPreview 接管”，之后再调用 UIElement.StartAnimation 会抛
+        // UnauthorizedAccessException(0x80070005)。从父级 RootGrid 借一个共享的 Compositor 即可。
+        var compositor = ElementCompositionPreview.GetElementVisual(RootGrid).Compositor;
+        IslandHost.CenterPoint = new Vector3(
+            (float)(IslandHost.ActualWidth / 2),
+            (float)(IslandHost.ActualHeight / 2),
+            0f);
+
+        var duration = TimeSpan.FromMilliseconds(_islandAnimMs);
+        var scale = compositor.CreateVector3KeyFrameAnimation();
+        scale.Target = "Scale";
+        scale.Duration = duration;
+        var translation = compositor.CreateVector3KeyFrameAnimation();
+        translation.Target = "Translation";
+        translation.Duration = duration;
+        var opacity = compositor.CreateScalarKeyFrameAnimation();
+        opacity.Target = "Opacity";
+        opacity.Duration = duration;
+
+        const int keyFrames = 16;
+        for (var i = 0; i <= keyFrames; i++)
+        {
+            var p = (float)i / keyFrames;
+            var f = ComputeIslandFrame(p);
+            scale.InsertKeyFrame(p, new Vector3((float)f.Sx, (float)f.Sy, 1f));
+            translation.InsertKeyFrame(p, new Vector3(0, (float)f.Y, 40));
+            opacity.InsertKeyFrame(p, (float)f.Opacity);
+        }
+
+        _islandScaleAnim = scale;
+        _islandTranslateAnim = translation;
+        _islandOpacityAnim = opacity;
+        IslandHost.StartAnimation(scale);
+        IslandHost.StartAnimation(translation);
+        IslandHost.StartAnimation(opacity);
     }
 
     private void RunIslandAnim()
     {
         _islandAnim?.Stop();
         _islandAnimStart = DateTime.UtcNow;
-
+        _islandAnimRunning = true;
+        StartIslandCompositionAnimations();
         if (_islandAnim is null)
         {
             _islandAnim = DispatcherQueue.CreateTimer();
-            _islandAnim.Interval = TimeSpan.FromMilliseconds(15);
-            _islandAnim.IsRepeating = true;
+            _islandAnim.IsRepeating = false;
             // 只挂一次，否则每播一次动画就多一个 Tick 处理器
             _islandAnim.Tick += IslandAnimTick;
         }
-
+        _islandAnim.Interval = TimeSpan.FromMilliseconds(_islandAnimMs);
         _islandAnim.Start();
     }
 
     private void IslandAnimTick(DispatcherQueueTimer sender, object args)
     {
-        var p = Math.Clamp((DateTime.UtcNow - _islandAnimStart).TotalMilliseconds / _islandAnimMs, 0, 1);
-        ApplyIslandFrame(p);
-
-        if (p < 1)
-        {
-            return;
-        }
-
         sender.Stop();
-        if (IslandScale is not null)
+        var remaining = _islandAnimMs - (DateTime.UtcNow - _islandAnimStart).TotalMilliseconds;
+        if (remaining > 8)
         {
-            IslandScale.ScaleX = _toScaleX;
-            IslandScale.ScaleY = _toScaleY;
-        }
-
-        if (!_islandCollapseWhenDone)
-        {
+            sender.Interval = TimeSpan.FromMilliseconds(remaining);
+            sender.Start();
             return;
         }
 
-        Log("[岛] 收起动画完成 → Collapsed");
-        IslandHost.Visibility = Visibility.Collapsed;
-        IslandHost.Opacity = 1;
-        if (IslandScale is not null)
+        _islandAnimRunning = false;
+        try
         {
-            IslandScale.ScaleX = 1;
-            IslandScale.ScaleY = 1;
+            if (_islandScaleAnim is not null) IslandHost.StopAnimation(_islandScaleAnim);
+            if (_islandTranslateAnim is not null) IslandHost.StopAnimation(_islandTranslateAnim);
+            if (_islandOpacityAnim is not null) IslandHost.StopAnimation(_islandOpacityAnim);
+        }
+        catch
+        {
+        }
+        _islandScaleAnim = null;
+        _islandTranslateAnim = null;
+        _islandOpacityAnim = null;
+        ApplyIslandFrame(1);
+
+        if (_islandCollapseWhenDone)
+        {
+            Log("[岛] 收起动画完成 → Collapsed");
+            IslandHost.Visibility = Visibility.Collapsed;
+            IslandHost.Opacity = 1;
+            IslandHost.Scale = new Vector3(1, 1, 1);
+            IslandHost.Translation = new Vector3(0, 0, 40);
         }
     }
 

@@ -502,10 +502,6 @@
                   Visibility="Collapsed"
                   Translation="0,0,40"
                   SizeChanged="IslandHost_SizeChanged">
-                <Grid.RenderTransform>
-                    <ScaleTransform x:Name="IslandScale" ScaleX="1" ScaleY="1"
-                                    CenterX="0" CenterY="0" />
-                </Grid.RenderTransform>
                 <Border x:Name="IslandBorder"
                         CornerRadius="16"
                         Padding="10,7"

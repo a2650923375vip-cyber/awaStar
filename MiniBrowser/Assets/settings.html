@@ -1366,6 +1366,9 @@ function renderExtensionDetail(e) {
   const fileUrlDesc = en
     ? 'Allow this extension to read and change files that you open with file:// URLs.'
     : '允许此扩展读取和更改你通过 file:// URL 打开的文件。';
+  const notifyDesc = en
+    ? 'Allow this extension to send Windows notifications. Changes take effect after restarting awaStar.'
+    : '允许此扩展发送 Windows 通知。修改后需要重启 awaStar 后生效。';
   const storeLink = e.storeUrl
     ? `<a class="ext-link" data-xext-url="${esc(e.storeUrl)}">${en ? 'View in Microsoft Edge Add-ons' : '在 Microsoft Edge 扩展应用商店中查看'} ↗</a>`
     : '';
@@ -1423,6 +1426,16 @@ function renderExtensionDetail(e) {
         </div>
         <label class="switch" title="${e.hasUserScripts ? (en ? 'Allow user scripts' : '允许用户脚本') : (en ? 'This extension does not declare user-script permission' : '此扩展未声明用户脚本权限')}">
           <input type="checkbox" data-ext-perm="userScripts" ${e.userScriptsAllowed ? 'checked' : ''} ${e.hasUserScripts ? '' : 'disabled'}>
+          <span></span>
+        </label>
+      </div>
+      <div class="row ext-detail-row">
+        <div class="grow">
+          <div class="name">${en ? 'Allow Windows notifications' : '允许 Windows 通知'}</div>
+          <div class="desc">${esc(notifyDesc)}</div>
+        </div>
+        <label class="switch" title="${en ? 'Allow Windows notifications' : '允许 Windows 通知'}">
+          <input type="checkbox" data-ext-notify="1" ${e.notificationsEnabled ? 'checked' : ''}>
           <span></span>
         </label>
       </div>
@@ -1926,6 +1939,15 @@ document.getElementById('pane-extensions').addEventListener('change', ev => {
       id: extDetailId,
       key: perm.getAttribute('data-ext-perm'),
       value: perm.checked,
+    });
+    return;
+  }
+  const notify = ev.target.closest('input[data-ext-notify]');
+  if (notify) {
+    if (!extDetailId) { renderExtensions(); return; }
+    send('extSetNotify', {
+      id: extDetailId,
+      value: notify.checked,
     });
     return;
   }

@@ -1152,6 +1152,7 @@ public sealed partial class MainWindow : Window
         // 下载完全交给下载中心接管：不接管（Handled=false）就拿不到进度事件，
         // 工具栏那个进度环也就没法动。
         core.DownloadStarting += OnDownloadStarting;
+        core.NotificationReceived += OnNotificationReceived;
 
         core.HistoryChanged += (_, _) =>
         {

@@ -7,7 +7,7 @@
   <img src="docs/screenshots/newtab.png" width="780" alt="新标签页">
 </p>
 
-当前版本：**0.0.3.4-Alpha** ｜ 平台：Windows 10 1809+ / Windows 11 x64 ｜ 外壳：WinUI 3 (Windows App SDK) ｜ 内核：WebView2 Runtime 159+
+当前版本：**0.0.3.5-Alpha** ｜ 平台：Windows 10 1809+ / Windows 11 x64 ｜ 外壳：WinUI 3 (Windows App SDK) ｜ 内核：WebView2 Runtime 159+
 
 ---
 

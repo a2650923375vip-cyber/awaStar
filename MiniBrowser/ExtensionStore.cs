@@ -28,6 +28,9 @@ internal sealed class ExtensionRecord
 
     public bool Enabled { get; set; } = true;
 
+    /// <summary>是否允许该扩展发送 Windows 通知（awaStar 自己的通知拦截开关）。</summary>
+    public bool NotificationsEnabled { get; set; } = true;
+
     /// <summary>是否固定在工具栏面板顶部（Edge 的图钉语义）。</summary>
     public bool IsPinned { get; set; }
 

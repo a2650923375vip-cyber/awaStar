@@ -9,6 +9,7 @@ using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.Json.Serialization.Metadata;
 
 namespace MiniBrowser;
 
@@ -32,6 +33,7 @@ internal static class ExtensionPermissionStore
     {
         WriteIndented = true,
         Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+        TypeInfoResolver = new DefaultJsonTypeInfoResolver(),
     };
 
     private sealed class PendingFile
@@ -43,6 +45,8 @@ internal static class ExtensionPermissionStore
     private static string LogPath => AppPaths.File("extension-permissions.log");
     private static string SecurePreferencesPath =>
         Path.Combine(AppPaths.WebView2Data, "EBWebView", "Default", "Secure Preferences");
+    private static string PreferencesPath =>
+        Path.Combine(AppPaths.WebView2Data, "EBWebView", "Default", "Preferences");
 
     private static void Log(string message)
     {
@@ -236,10 +240,127 @@ internal static class ExtensionPermissionStore
             }
 
             ApplyPending();
+            ApplyNotificationSettingsAtStartup();
         }
         catch (Exception ex)
         {
             Log($"启动应用待生效权限失败: {ex.Message}");
+        }
+    }
+
+    /// <summary>
+    /// 扩展通知在 Chromium 里对应 Preferences 的
+    /// message_center.disabled_extension_ids 列表（列出禁止发送通知的扩展 ID）。
+    /// WebView2 没有修改这个偏好的 API，因此在 WebView2 启动前
+    /// 按 awaStar 自己的 extensions.json 同步一次。未识别的 ID 保留。
+    /// </summary>
+    public static void ApplyNotificationSettingsAtStartup()
+    {
+        lock (Sync)
+        {
+            try
+            {
+                if (!File.Exists(PreferencesPath) || !File.Exists(ExtensionStore.FilePath)) return;
+                if (ExtensionStore.LoadFailed)
+                {
+                    Log("扩展清单读取失败，跳过同步通知偏好");
+                    return;
+                }
+
+                var records = ExtensionStore.State.Items
+                    .Where(r => !string.IsNullOrWhiteSpace(r.RuntimeId))
+                    .ToList();
+                var managed = new HashSet<string>(
+                    records.Select(r => r.RuntimeId),
+                    StringComparer.OrdinalIgnoreCase);
+
+                var root = JsonNode.Parse(ReadAllTextWithRetry(PreferencesPath)) as JsonObject;
+                if (root is null) return;
+                if (root["message_center"] is not JsonObject messageCenter)
+                {
+                    messageCenter = new JsonObject();
+                    root["message_center"] = messageCenter;
+                }
+
+                var current = new List<string>();
+                if (messageCenter["disabled_extension_ids"] is JsonArray disabledArray)
+                {
+                    foreach (var node in disabledArray)
+                    {
+                        if (node is JsonValue value && value.TryGetValue<string>(out var id) &&
+                            !string.IsNullOrWhiteSpace(id))
+                        {
+                            current.Add(id);
+                        }
+                    }
+                }
+
+                // 保留不是 awaStar 管理的扩展 ID，再由 NotificationsEnabled 决定受管 ID。
+                var desired = current.Where(id => !managed.Contains(id)).ToList();
+                foreach (var record in records)
+                {
+                    if (!record.NotificationsEnabled &&
+                        !desired.Contains(record.RuntimeId, StringComparer.OrdinalIgnoreCase))
+                    {
+                        desired.Add(record.RuntimeId);
+                    }
+                }
+
+                var same = current.Count == desired.Count &&
+                           current.SequenceEqual(desired, StringComparer.OrdinalIgnoreCase);
+                if (same) return;
+
+                var newArray = new JsonArray();
+                foreach (var id in desired) newArray.Add(id);
+                messageCenter["disabled_extension_ids"] = newArray;
+
+                try
+                {
+                    File.Copy(PreferencesPath, AppPaths.File("preferences.extnotifications.bak"), true);
+                }
+                catch
+                {
+                }
+
+                var tmp = PreferencesPath + ".awaStar.tmp";
+                File.WriteAllText(tmp, root.ToJsonString(JsonOpts), new UTF8Encoding(false));
+                File.Copy(tmp, PreferencesPath, true);
+                try { File.Delete(tmp); } catch { }
+                Log($"扩展通知偏好已同步：禁止发送通知 [{string.Join(", ", desired)}]");
+            }
+            catch (Exception ex)
+            {
+                Log($"同步扩展通知偏好失败: {ex.Message}");
+            }
+        }
+    }
+
+    /// <summary>当前通知开关和 Chromium 实际偏好是否不一致（重启后才生效）。</summary>
+    public static bool IsNotificationPrefPending(string runtimeId, bool notificationsEnabled)
+    {
+        if (string.IsNullOrWhiteSpace(runtimeId) || !File.Exists(PreferencesPath)) return false;
+        try
+        {
+            if (JsonNode.Parse(ReadAllTextWithRetry(PreferencesPath)) is not JsonObject root) return false;
+            var disabled = root["message_center"]?["disabled_extension_ids"] as JsonArray;
+            var isDisabled = false;
+            if (disabled is not null)
+            {
+                foreach (var node in disabled)
+                {
+                    if (node is JsonValue value && value.TryGetValue<string>(out var id) &&
+                        string.Equals(id, runtimeId, StringComparison.OrdinalIgnoreCase))
+                    {
+                        isDisabled = true;
+                        break;
+                    }
+                }
+            }
+            return notificationsEnabled ? isDisabled : !isDisabled;
+        }
+        catch
+        {
+            return false;
         }
     }
 

@@ -1284,6 +1284,14 @@ public sealed partial class MainWindow
                         break;
                     }
 
+                case "extSetNotify":
+                    {
+                        var extId = GetString(root, "id");
+                        var notifyValue = root.TryGetProperty("value", out var nv) && nv.ValueKind == JsonValueKind.True;
+                        SetExtensionNotifications(core, extId, notifyValue);
+                        break;
+                    }
+
                 // ── 网络错误页上的三个动作 ──
                 case "errorRetry":
                     RetryFromErrorPage(tab);
